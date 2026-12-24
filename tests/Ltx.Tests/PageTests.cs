@@ -61,7 +61,6 @@ public sealed class PageTests
 
     [Theory]
     [InlineData("/nothing")]
-    [InlineData("/api/nothing")]
     [InlineData("/web.config")]
     [InlineData("/releases/")]
     [InlineData("/App_Data/ltx-data.txt")]

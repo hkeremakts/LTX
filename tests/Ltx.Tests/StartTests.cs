@@ -178,7 +178,8 @@ public sealed class StartTests
         app.Clock.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal("ok", Text(await Health(client), "state"));
         Assert.True(app.Services.GetRequiredService<Startup>().Ready.IsCompletedSuccessfully, "Ready completes.");
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/anything")).StatusCode);
+        // No longer 503: the request now reaches the session check.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/anything")).StatusCode);
     }
 
     [Fact]
