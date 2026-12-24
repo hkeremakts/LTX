@@ -4,7 +4,14 @@ namespace Ltx;
 
 public sealed class Db(AppPaths paths)
 {
-    private static readonly string[] Migrations = []; // later tasks append, never edit
+    private static readonly string[] Migrations = // later tasks append, never edit
+    [
+        """
+        CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE sessions(hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL, used_at INTEGER NOT NULL, ended_at INTEGER);
+        CREATE TABLE attempts(id INTEGER PRIMARY KEY, key TEXT NOT NULL, in_total INTEGER NOT NULL, at INTEGER NOT NULL);
+        """,
+    ];
 
     private readonly Lock _gate = new();
     private bool _migrated;
