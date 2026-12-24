@@ -40,9 +40,9 @@ string ConfigSections() {
         names.Add(a.Name.LocalName);
         foreach (System.Xml.Linq.XElement b in a.Elements()) names.Add(a.Name.LocalName + "/" + b.Name.LocalName);
     }
-    // This file only has compile, error page and tracing settings. Keep a copy, then show it.
+    // This file only has compile, error page and tracing settings. Keep a copy.
     string copy = Server.MapPath("~/App_Data/web.config.before");
     if (!System.IO.File.Exists(copy)) System.IO.File.Copy(f, copy);
-    return String.Join(", ", names.ToArray()) + "\n" + System.IO.File.ReadAllText(f);
+    return String.Join(", ", names.ToArray());
 }
 </script>
