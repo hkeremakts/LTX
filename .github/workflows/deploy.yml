@@ -1,0 +1,29 @@
+name: deploy
+# The source is in "dev". The releases go to "main", because Plesk deploys that branch.
+# To run it again: gh run rerun <id>
+on:
+  push:
+    branches: [dev]
+    paths-ignore: ["outline/**", "tasks/**", "**.md"]
+permissions:
+  contents: write
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: dotnet test Ltx.slnx
+      - run: |
+          if ls tests/js/*.test.mjs >/dev/null 2>&1; then node --test "tests/js/*.test.mjs"; fi
+      - run: dotnet publish src/Ltx/Ltx.csproj -c Release -o out -p:UseAppHost=false
+      - run: bash tools/deploy.sh out

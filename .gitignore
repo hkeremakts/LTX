@@ -1,0 +1,14 @@
+bin/
+obj/
+/out/
+node_modules/
+.DS_Store
+# Local data, tools and secrets. Never commit these.
+.local/
+ltx-data/
+App_Data/
+setup-code*.txt
+*.db
+*.db-shm
+*.db-wal
+.env

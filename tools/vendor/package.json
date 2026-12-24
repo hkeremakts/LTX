@@ -1,0 +1,19 @@
+{
+  "name": "ltx-vendor",
+  "private": true,
+  "type": "module",
+  "description": "Only used by tools/setup.sh to make src/Ltx/wwwroot/lib.",
+  "dependencies": {
+    "@codemirror/collab": "^6.0.0",
+    "@codemirror/commands": "^6.0.0",
+    "@codemirror/language": "^6.0.0",
+    "@codemirror/legacy-modes": "^6.0.0",
+    "@codemirror/merge": "^6.0.0",
+    "@codemirror/search": "^6.0.0",
+    "@codemirror/state": "^6.0.0",
+    "@codemirror/view": "^6.0.0",
+    "@lezer/highlight": "^1.0.0",
+    "pdfjs-dist": "^5.0.0"
+  },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}
