@@ -48,6 +48,13 @@ public sealed class Startup(IServiceProvider services, IConfiguration config, Ti
                 {
                     // The container keeps AppPaths after the first success, so check again on every try.
                     choice = DataFolder.Choose(site);
+
+                    // Db opens the folder in AppPaths, so the note must never name another one.
+                    // A new process makes both from one choice again.
+                    if (choice.Folder != paths.DataDir || choice.Place != paths.Place)
+                    {
+                        throw new StartException("folder_changed");
+                    }
                 }
 
                 step = "database";
