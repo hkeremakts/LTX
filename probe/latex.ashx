@@ -1,6 +1,6 @@
 <%@ WebHandler Language="C#" Class="LatexTest" %>
-<%@ Assembly Name="System.IO.Compression" %>
-<%@ Assembly Name="System.IO.Compression.FileSystem" %>
+<%@ Assembly Name="System.IO.Compression, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089" %>
+<%@ Assembly Name="System.IO.Compression.FileSystem, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089" %>
 // Temporary host test. Takes no input. Runs once: fetches one fixed release of
 // Tectonic (a LaTeX engine), checks its SHA-256 and builds a fixed document twice.
 // Later requests only show the stored result.
