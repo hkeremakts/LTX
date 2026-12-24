@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LTX status</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body class="plain">
+  <h1>LTX status</h1>
+  <ul>
+    <li id="app">… App</li>
+    <li id="folder">… Data folder</li>
+    <li id="database">… Database</li>
+    <li id="note">… Note</li>
+    <li id="websocket">… WebSocket</li>
+  </ul>
+  <section id="errors" hidden>
+    <h2>Recent errors</h2>
+    <ul id="error-list"></ul>
+  </section>
+  <p><a href="./">Back to LTX</a></p>
+  <script src="js/status.js"></script>
+</body>
+</html>
