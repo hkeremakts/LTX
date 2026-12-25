@@ -1,6 +1,7 @@
 // Chooses between the login view and the app, and runs the frame.
 import { get, post } from "./api.js";
 import { setPdfPane } from "./build.js";
+import { initClaudeDialog, openClaudeDialog } from "./claude.js";
 import { isUnsaved } from "./editor.js";
 import { hideLogin, initLogin, showLogin } from "./login.js";
 import { askName } from "./name.js";
@@ -68,6 +69,11 @@ async function checkSession() {
 
 function initMenu() {
   const menu = element("menu");
+  element("connect-claude").addEventListener("click", () => {
+    menu.open = false;
+    element("notice").textContent = "";
+    openClaudeDialog();
+  });
   element("change-password").addEventListener("click", () => {
     menu.open = false;
     element("notice").textContent = "";
@@ -157,6 +163,7 @@ initPasswordDialog(() => {
   // The sockets close before the new cookie arrives, so the login may have appeared.
   checkSession();
 });
+initClaudeDialog();
 initMenu();
 initPanes();
 initBorders();

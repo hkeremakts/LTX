@@ -33,6 +33,9 @@ public sealed class Db(AppPaths paths)
           started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL);
         CREATE INDEX revisions_item ON revisions(item_id, id);
         """,
+        """
+        CREATE TABLE claude_keys(id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at INTEGER NOT NULL, used_at INTEGER);
+        """,
     ];
 
     private readonly Lock _gate = new();

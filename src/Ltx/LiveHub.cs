@@ -167,6 +167,23 @@ public sealed class LiveHub
         });
     }
 
+    /// <summary>The browsers and Claudes in a project, ordered by name.</summary>
+    public IReadOnlyList<Person> People(string projectId)
+    {
+        lock (_gate)
+        {
+            return Joined(projectId)
+                .Select(one => new Person(one.Id, one.Name!, one.Color, one.Listed, false))
+                .Concat(_claudes
+                    .Where(one => one.Key.ProjectId == projectId)
+                    .Select(one => one.Value)
+                    .Select(one => new Person(one.Id, $"Claude ({one.Name})", one.Color, one.Item, true)))
+                .OrderBy(one => one.Name, StringComparer.InvariantCultureIgnoreCase)
+                .ThenBy(one => one.Connection, StringComparer.Ordinal)
+                .ToList();
+        }
+    }
+
     private void ForgetClaude(string projectId, string name, object call)
     {
         lock (_gate)
@@ -269,16 +286,7 @@ public sealed class LiveHub
                 return;
             }
 
-            var people = joined
-                .Select(one => new Person(one.Id, one.Name!, one.Color, one.Listed, false))
-                .Concat(_claudes
-                    .Where(one => one.Key.ProjectId == projectId)
-                    .Select(one => one.Value)
-                    .Select(one => new Person(one.Id, $"Claude ({one.Name})", one.Color, one.Item, true)))
-                .OrderBy(one => one.Name, StringComparer.InvariantCultureIgnoreCase)
-                .ThenBy(one => one.Connection, StringComparer.Ordinal)
-                .ToList();
-            var data = Serialize(new { type = "people", people });
+            var data = Serialize(new { type = "people", people = People(projectId) });
             foreach (var connection in joined)
             {
                 connection.Send(data);

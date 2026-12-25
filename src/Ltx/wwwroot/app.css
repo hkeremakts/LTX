@@ -129,6 +129,11 @@ dialog {
 dialog h2 { margin: 0; font-size: 18px; }
 .actions { display: flex; justify-content: flex-end; align-items: flex-end; gap: 8px; }
 
+#claude-dialog { width: min(560px, calc(100vw - 32px)); }
+#claude-dialog h3 { margin: 16px 0 4px; font-size: 15px; }
+#claude-dialog code { min-width: 0; overflow-wrap: anywhere; user-select: all; }
+.copy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0; }
+
 .plain { padding: 0 16px; }
 
 .projects { max-width: 640px; margin: 0 auto; padding: 0 16px 16px; }

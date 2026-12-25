@@ -369,6 +369,16 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
         return project.Name;
     });
 
+    /// <summary>True if an item was created or deleted, or a change of a text stored, after that time.</summary>
+    internal bool ChangedSince(string projectId, long at) => Read(connection => Query(
+        connection,
+        """
+        SELECT EXISTS(SELECT 1 FROM items WHERE project_id = $project AND (created_at > $at OR deleted_at > $at))
+        OR EXISTS(SELECT 1 FROM updates u JOIN items i ON i.id = u.item_id WHERE i.project_id = $project AND u.at > $at)
+        """,
+        row => row.GetInt64(0) != 0,
+        ("$project", projectId), ("$at", at)).Single());
+
     internal static StoreException FileTooLarge() => new("too_large", "A file can have at most 20 MB.");
 
     /// <summary>The text with "\n" as the only line ending.</summary>

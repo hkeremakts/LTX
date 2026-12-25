@@ -21,6 +21,12 @@ try
     builder.Services.AddHttpClient();
     builder.Services.AddSingleton<Tectonic>();
     builder.Services.AddSingleton<Builder>();
+    builder.Services.AddSingleton<ClaudeKeys>();
+    builder.Services.AddHttpContextAccessor();
+    builder.Services.AddMcpServer(options => options.ServerInstructions = ClaudeTools.Instructions)
+        .WithHttpTransport(options => options.Stateless = true)
+        .WithTools<ClaudeTools>()
+        .WithRequestFilters(filters => filters.AddCallToolFilter(ClaudeTools.ExactErrors));
 
     var app = builder.Build();
     app.Lifetime.ApplicationStarted.Register(() => started = true);
@@ -31,6 +37,8 @@ try
     FileApi.Map(app);
     BuildApi.Map(app);
     HistoryApi.Map(app);
+    ClaudeApi.Map(app);
+    app.MapMcp("/mcp");
     app.Map("/ws", async (HttpContext context) =>
     {
         if (!context.WebSockets.IsWebSocketRequest)

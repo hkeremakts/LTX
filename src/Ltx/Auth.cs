@@ -193,6 +193,7 @@ public sealed class Auth(Db db, Attempts attempts, IConfiguration config, TimePr
             connection.Command(
                 "UPDATE settings SET value = $password WHERE key = 'password'", ("$password", replacement)).Run();
             connection.Command("UPDATE sessions SET ended_at = $now WHERE ended_at IS NULL", ("$now", Now())).Run();
+            connection.Command("DELETE FROM claude_keys").Run();
             fresh = CreateSession(connection);
             transaction.Commit();
         }

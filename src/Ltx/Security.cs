@@ -40,6 +40,24 @@ public static class Security
         });
         UsePages(app);
         Health.Map(app); // the start check and the health addresses
+
+        // /mcp is opened by a key only. It never looks at cookies, so it needs no check of the origin.
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path.StartsWithSegments("/mcp"))
+            {
+                var keys = context.RequestServices.GetRequiredService<ClaudeKeys>();
+                if (keys.NameFor(GivenKey(context.Request)) is not string name)
+                {
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    return;
+                }
+
+                context.Items[ClaudeTools.NameItem] = name;
+            }
+
+            await next(context);
+        });
         app.Use(async (context, next) =>
         {
             var request = context.Request;
@@ -189,6 +207,29 @@ public static class Security
         {
             headers.CacheControl = "no-store";
         }
+    }
+
+    /// <summary>
+    /// The key in "Authorization: Bearer …" or "X-LTX-Key", never one from the address. Null if there is
+    /// none, if a header that is present holds none, or if the two differ.
+    /// </summary>
+    private static string? GivenKey(HttpRequest request)
+    {
+        const string scheme = "Bearer ";
+        string? bearer = null;
+        if (request.Headers.TryGetValue("Authorization", out var authorization))
+        {
+            var value = authorization.ToString();
+            bearer = value.StartsWith(scheme, StringComparison.OrdinalIgnoreCase) ? value[scheme.Length..].Trim() : "";
+        }
+
+        var own = request.Headers.TryGetValue("X-LTX-Key", out var header) ? header.ToString() : null;
+        if (bearer is not null && own is not null && !string.Equals(bearer, own, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return bearer ?? own;
     }
 
     private static bool IsProtected(PathString path) =>

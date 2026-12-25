@@ -81,6 +81,15 @@ public sealed class Builder
         return await request.Done.Task;
     }
 
+    /// <summary>True while a build of the project runs or waits.</summary>
+    public bool IsBuilding(string projectId)
+    {
+        lock (_gate)
+        {
+            return _queues.ContainsKey(projectId);
+        }
+    }
+
     public BuildResult? Last(string projectId)
     {
         using var connection = _services.GetRequiredService<Db>().Open();

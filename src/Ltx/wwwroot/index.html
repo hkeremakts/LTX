@@ -49,6 +49,7 @@
       <details id="menu" class="menu">
         <summary>Menu</summary>
         <div class="menu-items">
+          <button type="button" id="connect-claude">Connect Claude</button>
           <button type="button" id="change-password">Change password</button>
           <a href="status.html">Status</a>
           <button type="button" id="sign-out">Sign out</button>
@@ -180,6 +181,66 @@
     </div>
     <div class="actions">
       <button type="button" id="upload-close">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="claude-dialog" aria-labelledby="claude-title">
+    <h2 id="claude-title">Connect Claude</h2>
+    <p class="error">Whoever has this key can read and change all projects.</p>
+    <form id="claude-form">
+      <label for="claude-name">Your name</label>
+      <input id="claude-name" type="text" autocomplete="nickname" spellcheck="false">
+      <button type="submit">Make a key</button>
+    </form>
+    <p id="claude-error" class="error" role="alert"></p>
+
+    <section id="claude-result" hidden>
+      <p>The key is shown only now. Copy what you need before you close this.</p>
+
+      <h3>Claude desktop app</h3>
+      <ol>
+        <li>In Claude, open the settings, then Connectors. Select "Add", then "Add custom connector".</li>
+        <li>
+          Enter the name <code>LTX</code> and the address.
+          <span class="copy-row">
+            Name <code id="claude-connector">LTX</code>
+            <button type="button" data-copy="claude-connector">Copy</button>
+          </span>
+          <span class="copy-row">
+            Address <code id="claude-url"></code>
+            <button type="button" data-copy="claude-url">Copy</button>
+          </span>
+        </li>
+        <li>
+          For the sign-in choose "No sign-in" if the dialog asks. Open "Request headers" (it can be under
+          "Advanced", or be called "Add extra header"). Choose the header <code>authorization</code>, paste the
+          value and mark it as required.
+          <span class="copy-row">
+            Header <code id="claude-header"></code>
+            <button type="button" data-copy="claude-header">Copy</button>
+          </span>
+          <span class="copy-row">
+            Value <code id="claude-value"></code>
+            <button type="button" data-copy="claude-value">Copy</button>
+          </span>
+        </li>
+        <li>Click "Add".</li>
+      </ol>
+      <p class="warning">On a Team or Enterprise plan only an Owner can add a connector, and everyone then shares
+        its key and its name. Claude Code works with a key of your own on every plan.</p>
+
+      <h3>Claude Code</h3>
+      <p class="copy-row">
+        <code id="claude-command"></code>
+        <button type="button" data-copy="claude-command">Copy</button>
+      </p>
+      <p id="claude-copied" role="status"></p>
+    </section>
+
+    <h3>Connected keys</h3>
+    <ul id="claude-keys" class="rows"></ul>
+    <div class="actions">
+      <button type="button" id="claude-close">Close</button>
     </div>
   </dialog>
 
