@@ -27,6 +27,7 @@ public sealed class LiveHub
     private readonly ProjectStore _store;
     private readonly IHostApplicationLifetime _life;
     private readonly TimeProvider _clock;
+    private readonly IServiceProvider _services;
 
     // Guards the set, the names, the open files, the cursors and the Claudes. A list of people is
     // made and queued inside it, so that an older one never follows a newer one.
@@ -36,8 +37,10 @@ public sealed class LiveHub
     private readonly Dictionary<(string ProjectId, string Name), ClaudePerson> _claudes = [];
 
     public LiveHub(
-        LiveDocs docs, ProjectStore store, Auth auth, IHostApplicationLifetime life, TimeProvider clock)
+        LiveDocs docs, ProjectStore store, Auth auth, IHostApplicationLifetime life, TimeProvider clock,
+        IServiceProvider services)
     {
+        _services = services; // Builder broadcasts through this hub, so it is asked for only when needed
         _docs = docs;
         _store = store;
         _life = life;
@@ -579,6 +582,12 @@ public sealed class LiveHub
                 connection.Color = FreeColor(connection.ProjectId); // before it counts as joined
                 connection.Name = free;
                 SendPeople(connection.ProjectId);
+
+                // Inside _gate, so that the end of a newer build is never sent before this one.
+                if (_services.GetRequiredService<Builder>().Last(connection.ProjectId) is BuildResult last)
+                {
+                    Send(connection, new { type = "build", state = "done", result = last });
+                }
             }
         }
 

@@ -83,6 +83,11 @@
       <div class="border" data-border="files" role="separator" aria-orientation="vertical"
            aria-label="Width of the file column" tabindex="0"></div>
       <section id="editor" aria-label="Editor">
+        <div class="build-bar">
+          <button type="button" id="build">Build</button>
+          <a id="open-pdf" target="_blank" hidden>Open PDF</a>
+          <span id="build-state" role="status"></span>
+        </div>
         <p id="file-title">Choose a file in the column Files.</p>
         <div id="blocked" role="alert" hidden>
           <span id="blocked-text"></span>
@@ -92,6 +97,7 @@
         </div>
         <div id="code" hidden></div>
         <img id="preview" alt="" hidden>
+        <ul id="problems" class="problems" aria-label="Problems of the last build" hidden></ul>
       </section>
       <div class="border" data-border="pdf" role="separator" aria-orientation="vertical"
            aria-label="Width of the PDF column" tabindex="0"></div>

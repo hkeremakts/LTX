@@ -17,13 +17,18 @@ try
     builder.Services.AddSingleton<ProjectStore>();
     builder.Services.AddSingleton<LiveDocs>();
     builder.Services.AddSingleton<LiveHub>();
+    builder.Services.AddHttpClient();
+    builder.Services.AddSingleton<Tectonic>();
+    builder.Services.AddSingleton<Builder>();
 
     var app = builder.Build();
     app.Lifetime.ApplicationStarted.Register(() => started = true);
+    app.Services.GetRequiredService<Builder>(); // clears old build folders once the start is done
     Security.Use(app);
     AuthApi.Map(app);
     ProjectApi.Map(app);
     FileApi.Map(app);
+    BuildApi.Map(app);
     app.Map("/ws", async (HttpContext context) =>
     {
         if (!context.WebSockets.IsWebSocketRequest)

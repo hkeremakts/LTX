@@ -167,6 +167,14 @@ dialog h2 { margin: 0; font-size: 18px; }
 #file-title { overflow-wrap: anywhere; }
 #preview { display: block; max-width: 100%; }
 
+.build-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+#build-state { color: var(--soft); }
+/* A long list scrolls, the code keeps most of the column. */
+.problems { flex: none; max-height: 30%; overflow: auto; margin: 8px 0 0; padding: 0; list-style: none; }
+.problems button { width: 100%; background: none; border-color: transparent; text-align: left; overflow-wrap: anywhere; }
+.problems .warning { color: var(--soft); }
+#code .cm-error-line { background: color-mix(in srgb, var(--error) 14%, transparent); }
+
 .buttons a, .menu-items a[download] {
   background: var(--panel);
   color: inherit;

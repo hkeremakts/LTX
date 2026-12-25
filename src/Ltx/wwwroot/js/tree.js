@@ -1,5 +1,6 @@
 // The tree of one project, its live connection, the view of a file, and the dialogs.
 import { get, post } from "./api.js";
+import * as build from "./build.js";
 import * as editor from "./editor.js";
 import { Live } from "./live.js";
 import { currentName } from "./name.js";
@@ -124,6 +125,7 @@ function connect(id) {
   });
   const current = live;
   editor.attach((message) => current.send(message));
+  build.resetBuild(id);
   live.start();
 }
 
@@ -132,6 +134,7 @@ function disconnect() {
   live = null;
   liveProject = null;
   editor.reset();
+  build.resetBuild(null);
   showPeople([]);
 }
 
@@ -140,6 +143,9 @@ function receive(message) {
     takeTree(message);
   } else if (message.type === "welcome") {
     people.setSelf(message.connection);
+    build.rejoined();
+  } else if (message.type === "build") {
+    build.receiveBuild(message);
   } else if (message.type === "people") {
     showPeople(message.people);
   } else {
@@ -163,15 +169,33 @@ async function goTo(person) {
     return;
   }
 
+  reveal(item);
+  await choose(item);
+  if (editor.fileId() === item.id) {
+    editor.follow(person.connection);
+  }
+}
+
+// Opens the folders around a file.
+function reveal(item) {
   for (const folder of items) {
     if (folder.kind === "folder" && item.path.startsWith(`${folder.path}/`)) {
       closed.delete(folder.id);
     }
   }
+}
 
+// Opens the file of a problem of the build, at its line.
+async function openProblem({ file, line }) {
+  const item = items.find((one) => one.path === file && one.kind !== "folder");
+  if (!item) {
+    return;
+  }
+
+  reveal(item);
   await choose(item);
-  if (editor.fileId() === item.id) {
-    editor.follow(person.connection);
+  if (line && editor.fileId() === item.id) {
+    editor.goToLine(item.id, line);
   }
 }
 
@@ -483,6 +507,13 @@ function createItem(kind, title) {
 
 export function initTree() {
   editor.initEditor();
+  build.initBuild({
+    saved: editor.saved,
+    post,
+    name: currentName,
+    open: openProblem,
+    mark: editor.showProblems,
+  });
   element("new-file").addEventListener("click", () => createItem("text", "New file"));
   element("new-folder").addEventListener("click", () => createItem("folder", "New folder"));
   element("upload").addEventListener("click", () => chooseFiles(""));
