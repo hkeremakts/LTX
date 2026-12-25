@@ -57,11 +57,12 @@ async function uploadOne(file, send, confirmReplace) {
 }
 
 // api.js sends JSON only, so the raw bytes are sent here and errors are treated the same way.
-async function post(address, file) {
+export async function post(address, file, signal) {
   const response = await fetch(address, {
     method: "POST",
     headers: { "Content-Type": "application/octet-stream" },
     body: file,
+    signal,
   });
   if (response.ok) {
     return response.json();
