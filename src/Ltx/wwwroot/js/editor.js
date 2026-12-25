@@ -166,14 +166,14 @@ function drop() {
   element("blocked").hidden = true;
 }
 
-// Shows a text file, or none. False if another call came while waiting for the save, or if the
-// text that cannot be saved is not to be lost.
+// Shows a text file, or none. False if the text that cannot be saved is not to be lost. Null if a
+// newer call came while waiting for the save; that one decides what is shown.
 export async function show(item) {
   const wish = ++turn;
   if (file && file.id !== item?.id && isUnsaved()) {
     await saved();
     if (wish !== turn) {
-      return false;
+      return null;
     }
 
     // Asked only now, because the file may also be refused while its save is waited for.
