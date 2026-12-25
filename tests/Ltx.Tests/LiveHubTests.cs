@@ -56,8 +56,23 @@ public sealed class LiveHubTests : IAsyncLifetime
             await Socket.SendAsync(Encoding.UTF8.GetBytes(text), type, true, timeout.Token);
         }
 
-        /// <summary>The next message, or null if the server closed the socket.</summary>
+        /// <summary>
+        /// The next message, or null if the server closed the socket. The lists of people may come
+        /// at any time and are tested in PresenceTests, so they are passed over here.
+        /// </summary>
         public async Task<JsonElement?> Next()
+        {
+            while (true)
+            {
+                var message = await Receive();
+                if (message is null || !IsPeople(message.Value))
+                {
+                    return message;
+                }
+            }
+        }
+
+        private async Task<JsonElement?> Receive()
         {
             using var timeout = new CancellationTokenSource(Patience);
             using var message = new MemoryStream();
@@ -112,6 +127,9 @@ public sealed class LiveHubTests : IAsyncLifetime
             return Socket.CloseStatus;
         }
     }
+
+    private static bool IsPeople(JsonElement message) =>
+        message.GetProperty("type").GetString() == "people";
 
     private async Task<Peer> Connect(string? project = null)
     {
@@ -707,7 +725,8 @@ public sealed class LiveHubTests : IAsyncLifetime
         var slowTask = Task.Run(() => hub.Handle(slow, _project, stop.Token));
         var fastTask = Task.Run(() => hub.Handle(fast, _project, stop.Token));
         await Until(() => slow.Joined && fast.Joined, "Handle did not read the hello.");
-        await Until(() => fast.Sent.Count == 2, "welcome and tree did not arrive.");
+        int Arrived() => fast.Sent.Count(message => !IsPeople(JsonDocument.Parse(message).RootElement));
+        await Until(() => Arrived() == 2, "welcome and tree did not arrive.");
 
         for (var batch = 1; batch <= 15; batch++)
         {
@@ -717,7 +736,7 @@ public sealed class LiveHubTests : IAsyncLifetime
             }
 
             var expected = 2 + (batch * 100);
-            await Until(() => fast.Sent.Count == expected, "The browser that reads did not get every message.");
+            await Until(() => Arrived() == expected, "The browser that reads did not get every message.");
         }
 
         var first = await Task.WhenAny(slowTask, Task.Delay(Patience));
