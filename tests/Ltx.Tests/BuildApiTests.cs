@@ -102,6 +102,49 @@ public sealed class BuildApiTests : IDisposable
         Assert.Empty(_fake.Calls);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("A\u0007li")]
+    [InlineData("A\nli")]
+    [InlineData("abcdefghijabcdefghijabcdefghijabcdefghijx")] // 41 characters
+    public async Task Build_with_a_name_that_nobody_can_join_with_is_a_bad_request(string name)
+    {
+        var client = _app.LoggedInClient();
+        var project = Store.CreateProject("Paper").Id;
+
+        var response = await client.PostAsJsonAsync($"/api/projects/{project}/build", new { name });
+
+        await Web.AssertError(response, HttpStatusCode.BadRequest, "bad_request", Messages.BadRequest);
+        Assert.Empty(_fake.Calls);
+    }
+
+    [Theory]
+    [InlineData("abcdefghijabcdefghijabcdefghijabcdefghij", "abcdefghijabcdefghijabcdefghijabcdefghij")]
+    [InlineData("  Ali  ", "Ali")]
+    public async Task Build_takes_the_name_as_joining_does(string given, string by)
+    {
+        var client = _app.LoggedInClient();
+        var project = Store.CreateProject("Paper").Id;
+
+        var response = await client.PostAsJsonAsync($"/api/projects/{project}/build", new { name = given });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(by, (await response.Json()).GetProperty("by").GetString());
+    }
+
+    [Fact]
+    public async Task A_name_of_40_letters_of_two_units_each_is_allowed()
+    {
+        var client = _app.LoggedInClient();
+        var project = Store.CreateProject("Paper").Id;
+        var name = string.Concat(Enumerable.Repeat("😀", 40));
+
+        var response = await client.PostAsJsonAsync($"/api/projects/{project}/build", new { name });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     [Fact]
     public async Task Without_a_session_nothing_is_built_or_shown()
     {

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -474,6 +475,46 @@ public sealed class AuthApiTests
             Assert.DoesNotContain(secret, sent);
             Assert.DoesNotContain(secret, logged);
         }
+    }
+
+    [Fact]
+    public async Task Body_over_64_KB_is_not_parsed_at_setup_login_and_password_change()
+    {
+        using var app = new TestApp();
+        var client = app.Browser();
+        var pad = new string('a', 70_000);
+
+        await Web.AssertError(
+            await client.PostAsJsonAsync("/api/setup", new { code = app.Code, password = app.Password, pad }),
+            HttpStatusCode.BadRequest, "bad_request", Messages.BadRequest);
+        var signedIn = app.LoggedInClient();
+        await Web.AssertError(
+            await client.PostAsJsonAsync("/api/login", new { password = app.Password, pad }),
+            HttpStatusCode.BadRequest, "bad_request", Messages.BadRequest);
+        await Web.AssertError(
+            await signedIn.PostAsJsonAsync(
+                "/api/password", new { current = app.Password, next = TestApp.Secret(), pad }),
+            HttpStatusCode.BadRequest, "bad_request", Messages.BadRequest);
+    }
+
+    [Fact]
+    public async Task Body_without_a_length_is_counted_while_it_is_read()
+    {
+        using var app = new TestApp();
+        app.LoggedInClient().Dispose();
+        var body = JsonSerializer.Serialize(new { password = app.Password, pad = new string('a', 70_000) });
+        using var content = new StreamContent(new OneWay(Encoding.UTF8.GetBytes(body)));
+        content.Headers.ContentType = new("application/json");
+
+        var response = await app.Browser().PostAsync("/api/login", content);
+
+        await Web.AssertError(response, HttpStatusCode.BadRequest, "bad_request", Messages.BadRequest);
+    }
+
+    /// <summary>A stream that cannot tell its length, so the request has none.</summary>
+    private sealed class OneWay(byte[] data) : MemoryStream(data)
+    {
+        public override bool CanSeek => false;
     }
 
     [Fact]

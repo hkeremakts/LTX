@@ -484,4 +484,79 @@ public sealed class BuilderTests : IDisposable
         Assert.True(Directory.Exists(young.FullName));
         Assert.True(Directory.Exists(other.FullName));
     }
+
+    // Letters that the font does not have
+
+    private const string MissingLetter = """
+        cat <<'END'
+        warning: could not represent character "ş" (0x15f) in font "ec-lmbx12"
+        warning: you may need to load the `fontspec` package and use (e.g.) \setmainfont to
+        warning: choose a different font that covers the unrepresentable character(s)
+        warning: main.tex:6: Missing character: There is no �� ("15F) in font ec-lmbx12!
+        END
+
+        """;
+
+    private const string NoT1 = "These letters are missing in the PDF: ş. Choose a font that has them.";
+
+    private const string WithT1 =
+        "These letters are missing in the PDF: ş. Remove \\usepackage[T1]{fontenc}; it is not needed here.";
+
+    [Theory]
+    [InlineData("\\usepackage[T1]{fontenc}")]
+    [InlineData("\\usepackage[OT1, T1]{fontenc}")]
+    [InlineData("\\RequirePackage[T1]{fontenc} % for the accents")]
+    public async Task Missing_letters_point_at_the_line_that_loads_T1_and_the_PDF_is_kept(string load)
+    {
+        var project = NewProject();
+        Write(project, $"\\documentclass{{article}}\n{load}\nşş");
+        _fake.Do(MissingLetter + FakeTectonic.Pdf + FakeTectonic.Deps);
+
+        var result = await Build(project);
+
+        Assert.True(result.Ok);
+        Assert.True(result.HasPdf);
+        Assert.Equal(new Problem("error", "main.tex", 2, WithT1), Assert.Single(result.Problems));
+    }
+
+    [Fact]
+    public async Task The_line_that_loads_T1_may_be_in_another_file_of_the_project()
+    {
+        var project = NewProject();
+        Store.CreateText(project.Id, "style/own.sty", "% a style\n\n\\RequirePackage[T1]{fontenc}\n");
+        _fake.Do(MissingLetter + FakeTectonic.Pdf + FakeTectonic.Deps);
+
+        var result = await Build(project);
+
+        Assert.Equal(new Problem("error", "style/own.sty", 3, WithT1), Assert.Single(result.Problems));
+    }
+
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("% \\usepackage[T1]{fontenc}")]
+    [InlineData("100\\% \\usepackage[OT1]{fontenc}")]
+    [InlineData("\\usepackage{aPackageThatLoadsFontenc}")]
+    public async Task Without_a_line_that_loads_T1_the_entry_has_no_place(string text)
+    {
+        var project = NewProject();
+        Write(project, text);
+        _fake.Do(MissingLetter + FakeTectonic.Pdf + FakeTectonic.Deps);
+
+        var result = await Build(project);
+
+        Assert.True(result.Ok);
+        Assert.Equal(new Problem("error", null, null, NoT1), Assert.Single(result.Problems));
+    }
+
+    [Fact]
+    public async Task Failed_build_with_only_missing_letters_still_says_that_it_had_no_message()
+    {
+        var project = NewProject();
+        _fake.Do(MissingLetter + "exit 1");
+
+        var result = await Build(project);
+
+        Assert.False(result.Ok);
+        Assert.Equal([Silent, NoT1], result.Problems.Select(one => one.Message).ToList());
+    }
 }

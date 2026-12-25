@@ -4,6 +4,11 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -743,5 +748,248 @@ public sealed class LiveHubTests : IAsyncLifetime
         Assert.True(first == slowTask, "The connection with a full queue was not closed.");
         Assert.False(fastTask.IsCompleted, "The browser that reads must stay connected.");
         await stop.CancelAsync();
+    }
+
+    // Changes of their own in the history
+
+    /// <summary>Puts "x" at the end of the file and gives the answer of the server.</summary>
+    private async Task<JsonElement> Type(Peer peer, bool? separate = null, long? version = null)
+    {
+        var state = Docs.Read(_file);
+        var message = new Dictionary<string, object>
+        {
+            ["type"] = "push",
+            ["item"] = _file,
+            ["version"] = version ?? state.Version,
+            ["updates"] = new[]
+            {
+                new { clientId = "c1", changes = new object[] { state.Text.Length, new object[] { 0, "x" } } },
+            },
+        };
+        if (separate is bool value)
+        {
+            message["separate"] = value;
+        }
+
+        await peer.Send(message);
+        return (await peer.Next())!.Value;
+    }
+
+    /// <summary>The revisions of the file as "from-to", oldest first.</summary>
+    private List<string> Revisions() => _app.Services.GetRequiredService<History>().List(_file, null, 50)
+        .Reverse()
+        .Select(one => $"{one.FromVersion}-{one.ToVersion}")
+        .ToList();
+
+    [Fact]
+    public async Task Separate_push_has_its_own_revision_and_typing_after_it_starts_another()
+    {
+        var peer = await JoinAndOpen("Ayşe");
+
+        await Type(peer);
+        await Type(peer, separate: true);
+        await Type(peer);
+        await Type(peer);
+
+        Assert.Equal(["0-1", "1-2", "2-4"], Revisions());
+    }
+
+    [Fact]
+    public async Task Separate_push_without_an_earlier_change_is_followed_by_a_new_revision()
+    {
+        var peer = await JoinAndOpen("Ayşe");
+
+        await Type(peer, separate: true);
+        await Type(peer);
+
+        Assert.Equal(["0-1", "1-2"], Revisions());
+    }
+
+    [Fact]
+    public async Task Two_separate_pushes_are_two_revisions()
+    {
+        var peer = await JoinAndOpen("Ayşe");
+
+        await Type(peer, separate: true);
+        await Type(peer, separate: true);
+
+        Assert.Equal(["0-1", "1-2"], Revisions());
+    }
+
+    [Fact]
+    public async Task Separate_push_that_is_sent_again_makes_no_second_revision()
+    {
+        var peer = await JoinAndOpen("Ayşe");
+        await Type(peer);
+        await Type(peer, separate: true);
+
+        var answer = await Type(peer, separate: true, version: 1);
+
+        Assert.Equal("stale", Text(answer, "type"));
+        Assert.Equal(["0-1", "1-2"], Revisions());
+    }
+
+    [Fact]
+    public async Task Push_marked_as_not_separate_extends_the_revision()
+    {
+        var peer = await JoinAndOpen("Ayşe");
+
+        await Type(peer);
+        await Type(peer, separate: false);
+
+        Assert.Equal(["0-2"], Revisions());
+    }
+
+    [Theory]
+    [InlineData("\"true\"")]
+    [InlineData("1")]
+    [InlineData("null")]
+    public async Task Push_with_a_separate_that_is_no_boolean_is_wrong_input(string value)
+    {
+        var peer = await JoinAndOpen("Ayşe");
+
+        await peer.SendRaw(
+            $$"""{"type":"push","item":"{{_file}}","version":0,"separate":{{value}},"updates":[{"clientId":"c1","changes":[3,[0,"x"]]}]}""");
+
+        Assert.Equal(WrongInput, await peer.Closed());
+        Assert.Equal("abc", Docs.Read(_file).Text);
+    }
+
+    // A password change while a connection is opened
+
+    /// <summary>Runs the action just before the app accepts a WebSocket, after it has checked the request.</summary>
+    private sealed class BeforeAccept(Action<IServiceProvider> action) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, following) =>
+            {
+                if (context.Features.Get<IHttpWebSocketFeature>() is IHttpWebSocketFeature feature)
+                {
+                    context.Features.Set<IHttpWebSocketFeature>(
+                        new Feature(feature, () => action(context.RequestServices)));
+                }
+
+                await following(context);
+            });
+            next(app);
+        };
+
+        private sealed class Feature(IHttpWebSocketFeature inner, Action before) : IHttpWebSocketFeature
+        {
+            public bool IsWebSocketRequest => inner.IsWebSocketRequest;
+
+            public Task<WebSocket> AcceptAsync(WebSocketAcceptContext context)
+            {
+                before();
+                return inner.AcceptAsync(context);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Connection_that_is_opened_while_everybody_is_signed_out_is_closed()
+    {
+        string? error = "The password was not changed.";
+        var racing = _app.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton<IStartupFilter>(new BeforeAccept(provider => error = provider
+                .GetRequiredService<Auth>().ChangePassword(_app.Password, TestApp.Secret(), _token).Error))));
+        var sockets = racing.Server.CreateWebSocketClient();
+        sockets.ConfigureRequest = request =>
+        {
+            request.Headers.Origin = "http://localhost";
+            request.Headers.Cookie = $"{Auth.CookieName}={_token}";
+        };
+        using var timeout = new CancellationTokenSource(Patience);
+        var peer = new Peer(await sockets.ConnectAsync(new Uri($"ws://localhost/ws?project={_project}"), timeout.Token));
+        _peers.Add(peer);
+        Assert.Null(error);
+
+        try
+        {
+            await peer.Send(new { type = "hello", name = "Ayşe" });
+        }
+        catch (Exception closed) when (closed is WebSocketException or IOException)
+        {
+            return; // already gone
+        }
+
+        var answer = await peer.Next();
+
+        Assert.True(answer is null, $"A signed-out connection was answered: {answer?.GetRawText()}");
+        Assert.Equal(WebSocketCloseStatus.PolicyViolation, peer.Socket.CloseStatus);
+    }
+
+    // Silent connections
+
+    private static async Task ClosedByTheServer(Peer peer)
+    {
+        try
+        {
+            await peer.Closed();
+        }
+        catch (OperationCanceledException)
+        {
+            Assert.Fail("The server did not close a connection that was silent for 60 seconds.");
+        }
+    }
+
+    [Fact]
+    public async Task Connection_that_sends_nothing_for_60_seconds_is_closed()
+    {
+        var peer = await Join("Ayşe");
+        await peer.NothingElse();
+
+        _app.Clock.Advance(TimeSpan.FromSeconds(61));
+
+        await ClosedByTheServer(peer);
+    }
+
+    [Fact]
+    public async Task Connection_that_never_says_hello_is_closed_too()
+    {
+        var peer = await Connect();
+        var closed = ClosedByTheServer(peer);
+
+        // The server may still be setting the connection up, so time goes on until it closes.
+        for (var i = 0; i < 20 && !closed.IsCompleted; i++)
+        {
+            _app.Clock.Advance(TimeSpan.FromSeconds(61));
+            await Task.WhenAny(closed, Task.Delay(200));
+        }
+
+        await closed;
+    }
+
+    [Fact]
+    public async Task Every_message_gives_a_connection_another_60_seconds()
+    {
+        var peer = await Join("Ayşe");
+        await peer.NothingElse();
+
+        for (var i = 0; i < 3; i++)
+        {
+            _app.Clock.Advance(TimeSpan.FromSeconds(59));
+            await peer.NothingElse();
+        }
+    }
+
+    [Fact]
+    public async Task Name_of_a_silent_connection_is_free_again()
+    {
+        var silent = await Join("Ayşe");
+        await silent.NothingElse();
+        var other = await Join("Ali");
+        _app.Clock.Advance(TimeSpan.FromSeconds(30));
+        await other.NothingElse();
+        _app.Clock.Advance(TimeSpan.FromSeconds(31));
+        await ClosedByTheServer(silent);
+        var hub = _app.Services.GetRequiredService<LiveHub>();
+        await Until(() => hub.People(_project).Count == 1, "The silent connection is still listed.");
+
+        var back = await Connect();
+        await back.Send(new { type = "hello", name = "Ayşe" });
+
+        Assert.Equal("Ayşe", Text(await back.Expect("welcome"), "name"));
     }
 }

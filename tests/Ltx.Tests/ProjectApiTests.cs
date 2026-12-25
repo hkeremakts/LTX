@@ -275,6 +275,31 @@ public sealed class ProjectApiTests
     }
 
     [Theory]
+    [InlineData(65_536, true)]
+    [InlineData(65_537, false)]
+    [InlineData(200_000, false)]
+    public async Task Body_can_have_64_KB_and_not_more(int bytes, bool taken)
+    {
+        using var app = new TestApp();
+        var client = app.LoggedInClient();
+        const string start = """{"name":"Paper","pad":" """;
+        var body = start + new string('a', bytes - start.Length - 2) + "\"}";
+
+        var response = await client.PostText("/api/projects", body);
+
+        if (taken)
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        else
+        {
+            await Web.AssertError(response, HttpStatusCode.BadRequest, "bad_request", Messages.BadRequest);
+        }
+
+        Assert.Equal(taken ? 1 : 0, app.Services.GetRequiredService<ProjectStore>().Projects().Count);
+    }
+
+    [Theory]
     [InlineData("/api/projects", "{")]
     [InlineData("/api/projects", "{}")]
     [InlineData("/api/projects", """{"name":1}""")]

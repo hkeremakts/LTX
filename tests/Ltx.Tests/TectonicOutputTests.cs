@@ -104,4 +104,84 @@ public sealed class TectonicOutputTests
 
         Assert.Equal(300, problem.Message.Length);
     }
+
+    // Letters that the font does not have
+
+    private static string Represent(string letter, int code) =>
+        $"warning: could not represent character \"{letter}\" (0x{code:x}) in font \"ec-lmbx12\"\n"
+        + "warning: you may need to load the `fontspec` package and use (e.g.) \\setmainfont to\n"
+        + "warning: choose a different font that covers the unrepresentable character(s)\n";
+
+    private static string Missing(int code) =>
+        $"warning: main.tex:6: Missing character: There is no \uFFFD\uFFFD (\"{code:X}) in font ec-lmbx12!\n";
+
+    private static Problem Letters(string list) =>
+        new("error", null, null, $"These letters are missing in the PDF: {list}. Choose a font that has them.");
+
+    [Fact]
+    public void All_lines_about_missing_letters_become_one_error() =>
+        Assert.Equal(Letters("ş"), Assert.Single(Parse(Represent("ş", 0x15F) + Missing(0x15F))));
+
+    [Fact]
+    public void Each_missing_letter_is_named_once_in_the_order_of_the_code_points() =>
+        Assert.Equal(
+            Letters("ğ İ ı ş"),
+            Assert.Single(Parse(
+                Represent("ş", 0x15F) + Represent("ı", 0x131) + Represent("ğ", 0x11F) + Represent("ş", 0x15F)
+                + Represent("İ", 0x130))));
+
+    [Fact]
+    public void Letters_beyond_16_bits_are_sorted_by_code_point_too() =>
+        Assert.Equal(
+            Letters("\uFB01 \U0001D6FC"),
+            Assert.Single(Parse(Represent("\U0001D6FC", 0x1D6FC) + Represent("\uFB01", 0xFB01))));
+
+    [Fact]
+    public void At_most_20_missing_letters_are_named()
+    {
+        var output = string.Concat(Enumerable.Range(0, 25).Reverse()
+            .Select(i => Represent(((char)(0x100 + i)).ToString(), 0x100 + i)));
+        var named = string.Join(' ', Enumerable.Range(0, 20).Select(i => (char)(0x100 + i)));
+
+        Assert.Equal(Letters(named + " …"), Assert.Single(Parse(output)));
+    }
+
+    [Fact]
+    public void The_letters_are_taken_from_the_lines_that_name_them() =>
+        Assert.Equal(Letters("ş"), Assert.Single(Parse(Represent("ş", 0x15F) + Missing(0x131))));
+
+    [Fact]
+    public void Without_those_lines_the_letters_are_read_from_their_codes() =>
+        Assert.Equal(Letters("ı ş"), Assert.Single(Parse(Missing(0x15F) + Missing(0x131) + Missing(0x15F))));
+
+    [Fact]
+    public void Missing_letters_come_after_the_errors_and_before_the_warnings() =>
+        Assert.Equal(
+            [
+                new Problem("error", "main.tex", 3, "Bad"),
+                Letters("ş"),
+                new Problem("warning", null, null, "a font is missing"),
+            ],
+            Parse(Missing(0x15F) + "warning: a font is missing\nerror: main.tex:3: Bad\n"));
+
+    [Fact]
+    public void Missing_letters_are_listed_even_after_20_warnings()
+    {
+        var output = string.Concat(Enumerable.Range(1, 30).Select(i => $"warning: w{i}\n")) + Missing(0x15F);
+
+        Assert.Equal(Letters("ş"), Parse(output)[0]);
+    }
+
+    // Messages that say nothing
+
+    [Theory]
+    [InlineData("warning: ")]
+    [InlineData("warning: warnings were issued by the TeX engine; use --print and/or --keep-logs for details.")]
+    [InlineData("warning: errors were issued by the TeX engine, but were ignored")]
+    [InlineData("warning: TeX rerun seems needed, but stopping at 6 passes")]
+    public void Empty_and_general_warnings_are_left_out(string line) => Assert.Empty(Parse(line + "\n"));
+
+    [Fact]
+    public void Other_warnings_that_mention_the_engine_are_kept() =>
+        Assert.Single(Parse("warning: the TeX engine found an overfull box\n"));
 }

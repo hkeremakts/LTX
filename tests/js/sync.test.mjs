@@ -37,6 +37,13 @@ async function editor(t, doc = "abc", version = 0) {
       state = state.update({ changes: { from, insert } }).state;
       sync.changed(state);
     },
+    // A change that gets its own entry in the history, such as an undo from the panel.
+    async step(from, insert) {
+      const { ownStep } = await load();
+      assert.ok(ownStep, "sync.js must export ownStep, the userEvent of a change of its own");
+      state = state.update({ changes: { from, insert }, userEvent: ownStep }).state;
+      sync.changed(state);
+    },
     receive(message) {
       const transaction = sync.receive(state, message);
       if (transaction) {
@@ -227,4 +234,93 @@ test("a push that was stored while the connection broke is not entered twice", a
   assert.equal(me.synced, 1);
   assert.equal(me.unsaved, false);
   assert.deepEqual(me.sent.map((one) => one.type), ["push", "open"]);
+});
+
+// Each push as [separate, number of updates].
+const shape = (messages) => messages
+  .filter((one) => one.type === "push")
+  .map((one) => [one.separate === true, one.updates.length]);
+
+test("a change of its own is pushed with separate: true, typing without the field", async (t) => {
+  const me = await editor(t);
+  me.type(3, "d");
+  me.tick();
+  me.confirm();
+
+  await me.step(4, "e");
+  me.tick();
+
+  assert.equal("separate" in me.sent[0], false);
+  assert.equal(me.sent[1].separate, true);
+  assert.equal(apply("abcd", me.sent[1].updates), "abcde");
+});
+
+test("typing before and after a change of its own goes in other pushes", async (t) => {
+  const me = await editor(t);
+  me.type(3, "d");
+  me.type(4, "e");
+  await me.step(5, "f");
+  me.type(6, "g");
+
+  me.tick();
+  me.confirm();
+  me.tick();
+  me.confirm();
+  me.tick();
+  me.confirm();
+
+  assert.deepEqual(shape(me.sent), [[false, 2], [true, 1], [false, 1]]);
+  assert.equal(me.unsaved, false);
+  assert.equal(me.text, "abcdefg");
+});
+
+test("two changes of their own are two pushes", async (t) => {
+  const me = await editor(t);
+  await me.step(3, "d");
+  await me.step(4, "e");
+
+  me.tick();
+  me.confirm();
+  me.tick();
+
+  assert.deepEqual(shape(me.sent), [[true, 1], [true, 1]]);
+});
+
+test("a change of its own stays one when the text of others arrives first", async (t) => {
+  const me = await editor(t);
+  await me.step(3, "d");
+
+  me.updates(0, [theirs([[0, "Y"], 3])]);
+  me.tick();
+
+  assert.deepEqual(shape(me.sent), [[true, 1]]);
+  assert.equal(apply("Yabc", me.sent[0].updates), "Yabcd");
+});
+
+test("after stale a change of its own is sent again as one", async (t) => {
+  const me = await editor(t);
+  await me.step(3, "d");
+  me.tick();
+
+  me.updates(0, [theirs([[0, "Y"], 3])]);
+  me.receive({ type: "stale", item: "f1" });
+
+  assert.deepEqual(shape(me.sent), [[true, 1], [true, 1]]);
+  assert.equal(me.sent[1].version, 1);
+});
+
+test("after reconnecting a lost change of its own is sent as one, apart from new typing", async (t) => {
+  const me = await editor(t);
+  await me.step(3, "d");
+  me.tick();
+  me.sync.disconnected();
+  me.type(4, "e");
+  me.sync.reconnected(me.state);
+
+  me.updates(0, []);
+  me.tick();
+  me.confirm();
+  me.tick();
+
+  assert.deepEqual(shape(me.sent), [[true, 1], [true, 1], [false, 1]]);
 });

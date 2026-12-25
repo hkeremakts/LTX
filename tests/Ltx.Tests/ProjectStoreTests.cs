@@ -817,6 +817,97 @@ public sealed class ProjectStoreTests : IDisposable
         Assert.False(raised);
     }
 
+    // Restoring under a new name that would be too long
+
+    /// <summary>Deletes the item, puts a new one at its place and restores it.</summary>
+    private Item RestoreBesideItsCopy(string projectId, Item item)
+    {
+        _store.Delete(item.Id);
+        if (item.Kind == "folder")
+        {
+            _store.CreateFolder(projectId, item.Path);
+        }
+        else
+        {
+            _store.CreateText(projectId, item.Path, "new");
+        }
+
+        return _store.Restore(item.Id);
+    }
+
+    [Fact]
+    public void Restored_file_with_a_name_of_100_characters_is_shortened_before_the_ending()
+    {
+        var id = NewProject();
+        var item = _store.CreateText(id, new string('a', 96) + ".tex", "old");
+
+        var restored = RestoreBesideItsCopy(id, item);
+
+        Assert.Equal(new string('a', 85) + " (restored).tex", restored.Path);
+        Assert.Equal("old", ReadText(restored.Id));
+    }
+
+    [Fact]
+    public void Restored_file_is_shortened_so_that_its_path_keeps_200_characters()
+    {
+        var id = NewProject();
+        var folder = new string('p', 100) + "/";
+        var item = _store.CreateText(id, folder + new string('b', 95) + ".tex", "");
+
+        var restored = RestoreBesideItsCopy(id, item);
+
+        Assert.Equal(folder + new string('b', 84) + " (restored).tex", restored.Path);
+    }
+
+    [Fact]
+    public void Shortening_a_name_never_cuts_a_character_in_two()
+    {
+        var id = NewProject();
+        var item = _store.CreateText(id, new string('a', 84) + string.Concat(Enumerable.Repeat("😀", 6)) + ".tex", "");
+
+        var restored = RestoreBesideItsCopy(id, item);
+
+        Assert.Equal(new string('a', 84) + " (restored).tex", restored.Path);
+    }
+
+    [Fact]
+    public void Restored_folder_with_a_long_name_is_shortened()
+    {
+        var id = NewProject();
+        var item = _store.CreateFolder(id, new string('d', 100));
+
+        var restored = RestoreBesideItsCopy(id, item);
+
+        Assert.Equal(new string('d', 89) + " (restored)", restored.Path);
+    }
+
+    [Fact]
+    public void Restored_folder_is_shortened_so_that_the_files_in_it_still_fit()
+    {
+        var id = NewProject();
+        var folder = _store.CreateFolder(id, new string('f', 50));
+        var rest = "/" + new string('g', 100) + "/" + new string('h', 48);
+        var file = _store.CreateText(id, folder.Path + rest, "");
+
+        var restored = RestoreBesideItsCopy(id, folder);
+
+        Assert.Equal(new string('f', 39) + " (restored)", restored.Path);
+        Assert.Equal(restored.Path + rest, _store.Get(file.Id).Path);
+    }
+
+    [Fact]
+    public void Restored_project_with_a_name_of_100_characters_is_shortened()
+    {
+        var name = new string('p', 100);
+        var id = NewProject(name);
+        _store.DeleteProject(id);
+        NewProject(name);
+
+        var restored = _store.RestoreProject(id);
+
+        Assert.Equal(new string('p', 89) + " (restored)", restored.Name);
+    }
+
     [Fact]
     public void Everything_is_still_there_after_a_restart()
     {

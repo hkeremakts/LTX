@@ -42,6 +42,22 @@ public sealed class PassageTests
         "The passage occurs 3 times in main.tex (lines 1, 3, 4). Include more of the text around it.",
         "x\na\nx\nx", "x", "y");
 
+    [Theory]
+    [InlineData(10, "1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
+    [InlineData(11, "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, …")]
+    [InlineData(500, "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, …")]
+    public void At_most_10_lines_are_listed(int places, string lines) => Refused(
+        $"The passage occurs {places} times in main.tex (lines {lines}). Include more of the text around it.",
+        string.Concat(Enumerable.Repeat("x\n", places)), "x", "y");
+
+    [Theory]
+    [InlineData("x\ry")]
+    [InlineData("\r")]
+    [InlineData("x\r\r\n")]
+    [InlineData("x\0y")]
+    public void A_new_text_with_a_lone_return_or_a_NUL_is_refused(string newText) =>
+        Refused("new_text contains a character that is not allowed.", "abc", "b", newText);
+
     [Fact]
     public void Overlapping_places_count_too() => Refused(
         "The passage occurs 2 times in main.tex (lines 1, 1). Include more of the text around it.",

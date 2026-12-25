@@ -756,4 +756,156 @@ public sealed class ClaudeToolsTests : IAsyncLifetime
             }
         }
     }
+
+    // Missing letters
+
+    [Fact]
+    public async Task Build_pdf_and_read_errors_show_missing_letters_of_a_good_build()
+    {
+        const string letters = "These letters are missing in the PDF: ş. Choose a font that has them.";
+        _fake.Do(
+            "echo 'warning: could not represent character \"ş\" (0x15f) in font \"ec-lmbx12\"'\n"
+            + "echo 'warning: main.tex:3: Overfull box'\n" + FakeTectonic.Pdf + FakeTectonic.Deps);
+
+        var built = await Tool("build_pdf");
+        var read = await Tool("read_errors");
+
+        Assert.False(built.IsError);
+        Assert.Matches($"^Built in [0-9.]+ s\\.\n{letters}\nmain\\.tex:3: Overfull box$", built.Text);
+        Assert.Contains($"\n{letters}\n", read.Text);
+    }
+
+    // Arguments
+
+    [Theory]
+    [InlineData("read_file", "path")]
+    [InlineData("search", "text")]
+    [InlineData("edit_file", "old_text")]
+    [InlineData("edit_file", "new_text")]
+    [InlineData("create_file", "text")]
+    [InlineData("build_pdf", "project")]
+    public async Task A_missing_argument_is_named(string tool, string missing)
+    {
+        Add("a.tex", "abc");
+        var all = new Dictionary<string, object>
+        {
+            ["project"] = "Paper",
+            ["path"] = tool == "create_file" ? "new.tex" : "a.tex",
+            ["text"] = "abc",
+            ["old_text"] = "abc",
+            ["new_text"] = "x",
+        };
+        string[] taken = tool switch
+        {
+            "read_file" => ["project", "path"],
+            "search" => ["project", "text"],
+            "edit_file" => ["project", "path", "old_text", "new_text"],
+            "create_file" => ["project", "path", "text"],
+            _ => ["project"],
+        };
+        var given = taken.Where(name => name != missing).Select(name => (name, all[name])).ToArray();
+
+        await Refuses($"The argument {missing} is missing.", _claude.Call(tool, given));
+
+        Assert.Equal("abc", TextOf("a.tex"));
+    }
+
+    [Theory]
+    [InlineData("read_file", "start_line", "first")]
+    [InlineData("read_file", "end_line", 1.5)]
+    [InlineData("read_file", "path", 5)]
+    [InlineData("search", "path", null)]
+    [InlineData("search", "text", true)]
+    [InlineData("create_file", "text", null)]
+    [InlineData("edit_file", "new_text", 7)]
+    public async Task An_argument_of_the_wrong_type_is_named(string tool, string wrong, object? value)
+    {
+        Add("a.tex", "abc");
+        var given = new Dictionary<string, object?> { ["project"] = "Paper" };
+        if (tool != "search")
+        {
+            given["path"] = tool == "create_file" ? "new.tex" : "a.tex";
+        }
+
+        if (tool is "search" or "create_file")
+        {
+            given["text"] = "abc";
+        }
+
+        if (tool == "edit_file")
+        {
+            given["old_text"] = "abc";
+            given["new_text"] = "x";
+        }
+
+        given[wrong] = value;
+
+        await Refuses(
+            $"The argument {wrong} has the wrong type.",
+            _claude.Call(tool, given.Select(one => (one.Key, one.Value!)).ToArray()));
+
+        Assert.Equal("abc", TextOf("a.tex"));
+    }
+
+    // Search and edit
+
+    [Fact]
+    public async Task Search_compares_lines_without_their_line_end()
+    {
+        Add("a.tex", "foo\nbar\n");
+
+        await Gives("No lines contain \"foo\n\".", Tool("search", ("text", "foo\n"), ("path", "a.tex")));
+        await Gives("a.tex:1: foo", Tool("search", ("text", "foo"), ("path", "a.tex")));
+    }
+
+    [Theory]
+    [InlineData("x\ry")]
+    [InlineData("x\r")]
+    [InlineData("x\0y")]
+    public async Task Edit_file_refuses_characters_that_a_text_cannot_hold(string newText)
+    {
+        Add("a.tex", "abc");
+
+        await Refuses("new_text contains a character that is not allowed.", Edit("a.tex", "b", newText));
+
+        Assert.Equal("abc", TextOf("a.tex"));
+    }
+
+    // Changes since the last build
+
+    [Fact]
+    public async Task A_change_made_while_the_build_ran_counts_as_changed_since()
+    {
+        var file = Add("a.tex", "abc");
+        _fake.SucceedWhenReleased();
+        var call = Tool("build_pdf");
+        await UntilRuns(1);
+        _app.Clock.Advance(TimeSpan.FromSeconds(5));
+        Docs.Edit(file.Id, "Ali", _ => new TextEdit(0, 0, "x"));
+        _app.Clock.Advance(TimeSpan.FromSeconds(5));
+        _fake.Release();
+        await call;
+
+        var answer = await Tool("read_errors");
+
+        Assert.StartsWith(
+            "Last build less than a minute ago. Files changed since, so build again.\n", answer.Text);
+    }
+
+    [Fact]
+    public async Task A_build_stored_by_an_earlier_version_can_still_be_read()
+    {
+        var file = Add("a.tex", "abc");
+        _app.Clock.Advance(TimeSpan.FromSeconds(1));
+        var old = $$"""{"ok":true,"at":{{_app.Now()}},"milliseconds":1500,"by":"Ali","problems":[],"hasPdf":false}""";
+        _app.Sql($"INSERT INTO settings(key, value) VALUES('build:{_project}', '{old}')");
+
+        await Gives(
+            "Last build less than a minute ago. No files changed since.\nBuilt in 1.5 s.", Tool("read_errors"));
+        _app.Clock.Advance(TimeSpan.FromSeconds(1));
+        Docs.Edit(file.Id, "Ali", _ => new TextEdit(0, 0, "x"));
+        await Gives(
+            "Last build less than a minute ago. Files changed since, so build again.\nBuilt in 1.5 s.",
+            Tool("read_errors"));
+    }
 }

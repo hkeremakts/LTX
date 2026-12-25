@@ -229,6 +229,18 @@ public sealed class LiveDocsTests : IDisposable
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(501)]
+    public void Push_with_no_or_too_many_updates_is_rejected_also_on_an_old_version(int count)
+    {
+        Append(_docs, _file, "d");
+        var updates = Enumerable.Range(0, count).Select(_ => By("Ali", Change.Insert(0, "x", 3))).ToList();
+
+        Assert.Equal(PushResult.Rejected, _docs.Push(_file, 0, updates));
+        Assert.Equal(1, StoredUpdates());
+    }
+
+    [Theory]
     [InlineData("""[2,[0,"x"]]""")]
     [InlineData("not json")]
     public void One_bad_update_rejects_the_whole_push(string bad)

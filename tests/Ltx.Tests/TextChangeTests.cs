@@ -109,6 +109,18 @@ public sealed class TextChangeTests
         Assert.Throws<FormatException>(() => TextChange.Apply(full, """[2000000,[0,"b"]]"""));
     }
 
+    [Fact]
+    public async Task A_long_part_with_a_nested_array_is_refused_quickly()
+    {
+        var changes = "[[0," + string.Concat(Enumerable.Repeat("\"a\",", 200_000)) + "[]]]";
+
+        var apply = Task.Run(() => TextChange.Apply("", changes));
+        var first = await Task.WhenAny(apply, Task.Delay(TimeSpan.FromSeconds(10)));
+
+        Assert.True(first == apply, "Reading a part took more than 10 seconds: go through it only once.");
+        await Assert.ThrowsAsync<FormatException>(() => apply);
+    }
+
     [Theory]
     [InlineData("abcdefghi", 3, 2, "x", "abcxfghi")]
     [InlineData("abc", 0, 0, "x", "xabc")]

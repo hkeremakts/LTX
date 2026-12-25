@@ -194,6 +194,17 @@ test("while a build runs the PDF toolbar says who builds", async () => {
   assert.equal(element("pdf-state").textContent, "");
 });
 
+test("a good build with an error entry is not called a failed build", async () => {
+  const build = await start();
+  const letters = { level: "error", file: null, line: null, message: "These letters are missing in the PDF: ş." };
+
+  build.receiveBuild(done({ problems: [letters] }));
+
+  assert.equal(element("problems").hidden, false);
+  assert.equal(element("build-state").textContent, "");
+  assert.equal(note(), "");
+});
+
 test("a new connection or another project ends the Building line", async () => {
   const build = await start();
 

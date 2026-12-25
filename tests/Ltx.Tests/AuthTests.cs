@@ -528,6 +528,29 @@ public sealed class AuthTests
     }
 
     [Fact]
+    public async Task Password_change_is_refused_if_the_session_is_removed_meanwhile()
+    {
+        using var app = new TestApp();
+        var token = SetUp(app);
+        var auth = Of(app);
+
+        var change = Task.Run(() => auth.ChangePassword(app.Password, TestApp.Secret(), token));
+
+        // The attempt is noted before the passwords are hashed, which takes a while.
+        while ((long)app.Sql("SELECT count(*) FROM attempts")! == 0)
+        {
+            Assert.False(change.IsCompleted, "The change ended before the test could sign out.");
+            await Task.Delay(1);
+        }
+
+        auth.Logout(token);
+        var result = await change;
+
+        Assert.Equal("wrong_password", result.Error);
+        Assert.Null(auth.Login(app.Password, Ip, null).Error);
+    }
+
+    [Fact]
     public void Data_folder_holds_no_password_code_or_token()
     {
         using var app = new TestApp();

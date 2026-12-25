@@ -91,6 +91,15 @@ public sealed class HistoryPageTests
         Assert.Matches("getSyncedVersion", await Read("/js/history.js", "/js/editor.js"));
 
     [Fact]
+    public async Task Undo_and_going_back_are_marked_as_a_change_of_their_own()
+    {
+        var script = await Read("/js/history.js");
+
+        Assert.Matches("import\\s*\\{[^}]*\\bownStep\\b[^}]*\\}\\s*from\\s*\"\\./sync\\.js\"", script);
+        Assert.Matches("userEvent\\s*:\\s*ownStep\\b", script);
+    }
+
+    [Fact]
     public async Task App_uses_the_history_script() =>
         Assert.Matches(
             "from \"\\./history\\.js\"",
