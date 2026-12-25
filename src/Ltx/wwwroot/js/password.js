@@ -1,7 +1,9 @@
 // The dialog that changes the team password.
 import { post } from "./api.js";
+import { countdown } from "./countdown.js";
 
 const element = (id) => document.getElementById(id);
+const wait = countdown();
 
 // Warns below 10 characters, counted as the server does. The password is still accepted.
 export function watchLength(input, warning) {
@@ -23,7 +25,10 @@ export function initPasswordDialog(onChanged) {
   const form = element("password-form");
   watchLength(element("password-next"), element("password-warning"));
   element("password-cancel").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => form.reset());
+  dialog.addEventListener("close", () => {
+    wait.stop();
+    form.reset();
+  });
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -41,9 +46,13 @@ export function initPasswordDialog(onChanged) {
       dialog.close();
       onChanged();
     } catch (error) {
-      element("password-error").textContent = error.message;
+      if (error.code === "wait" && dialog.open) {
+        wait.start(error, element("password-error"), button);
+      } else {
+        element("password-error").textContent = error.message;
+      }
     } finally {
-      button.disabled = false;
+      button.disabled = wait.running();
     }
   });
 }

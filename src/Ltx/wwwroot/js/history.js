@@ -11,6 +11,7 @@ const pageSize = 50; // of the server
 const attempts = 3;
 const pause = 1000; // between two loads of the list
 const gone = "This change is no longer in the text.";
+const unchangeable = "This file cannot be changed now.";
 const created = { id: 0, fromVersion: 0, toVersion: 0 };
 
 let openFile = () => null; // { id, view, blocked, shared } of the editor, or null
@@ -21,6 +22,7 @@ let selected = null; // the revision that is shown; "Created" has the id 0
 let preview = null; // the read-only editor
 let timer = null;
 let loaded = 0; // when the list was asked for last
+let loads = 0; // only the answer of the newest load of the list counts
 let wish = 0; // only the newest wish to show an entry counts
 let busy = false;
 let switched = false; // the narrow page was turned to this column
@@ -69,19 +71,20 @@ function showButtons() {
 // Loads the newest page and keeps the older entries that were loaded before.
 async function loadList() {
   const id = item;
+  const number = ++loads;
   loaded = Date.now();
   let page;
   try {
     page = await get(`api/items/${id}/history`);
   } catch (error) {
-    if (item === id) {
+    if (item === id && number === loads) {
       note(error.message);
     }
 
     return;
   }
 
-  if (item !== id) {
+  if (item !== id || number !== loads) {
     return;
   }
 
@@ -96,6 +99,12 @@ async function loadList() {
   }
 
   showList();
+
+  // The selected entry has grown: the buttons must act on what is shown.
+  const now = entries.find((one) => one.id === selected?.id);
+  if (now && now.toVersion !== selected.toVersion) {
+    await select(now);
+  }
 }
 
 async function loadOlder() {
@@ -178,6 +187,13 @@ function target(id) {
   return item === id && file?.id === id && !file.blocked ? file : null;
 }
 
+// Says why nothing happens, if the panel still shows the file.
+function refuse(id) {
+  if (item === id) {
+    note(unchangeable);
+  }
+}
+
 // A change of the editor like typing, but marked so that it gets its own entry in the history.
 function dispatch(view, changes) {
   const before = view.state.doc;
@@ -195,6 +211,7 @@ async function undo(id, revision) {
     const answer = await get(`api/items/${id}/changes?from=${version}`);
     const file = target(id);
     if (!file) {
+      refuse(id);
       return;
     }
 
@@ -227,6 +244,7 @@ async function goBack(id, revision) {
   const { text } = await get(`api/items/${id}/changes?from=${version}`);
   const file = target(id);
   if (!file) {
+    refuse(id);
     return;
   }
 
@@ -247,7 +265,7 @@ async function act(action) {
 
   const file = target(id);
   if (!file) {
-    note("This file cannot be changed now.");
+    refuse(id);
     return;
   }
 

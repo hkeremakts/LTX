@@ -131,11 +131,20 @@ function initBorders() {
     // The history panel stands in the place of the PDF column.
     const shown = (id) => element(id === "pdf" && !element("history").hidden ? "history" : id);
     const direction = name === "files" ? 1 : -1;
-    const resize = (width) => {
+    const limited = (width) => {
       const other = shown(name === "files" ? "pdf" : "files").offsetWidth;
       const most = Math.max(120, frame.clientWidth - other - 200);
-      frame.style.setProperty(`--${name}`, `${Math.min(Math.max(width, 120), most)}px`);
+      return Math.min(Math.max(width, 120), most);
     };
+    const resize = (width) => frame.style.setProperty(`--${name}`, `${limited(width)}px`);
+
+    // A smaller window. On a narrow page the borders are gone and the widths do not count.
+    window.addEventListener("resize", () => {
+      const width = shown(name).offsetWidth;
+      if (border.offsetWidth !== 0 && width > 0 && limited(width) !== width) {
+        resize(width);
+      }
+    });
 
     border.addEventListener("pointerdown", (event) => {
       event.preventDefault();

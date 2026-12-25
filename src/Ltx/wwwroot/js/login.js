@@ -1,9 +1,10 @@
 // The view before signing in: the setup, the password question or why neither works.
 import { post } from "./api.js";
+import { countdown } from "./countdown.js";
 import { watchLength } from "./password.js";
 
 const element = (id) => document.getElementById(id);
-let timer;
+const wait = countdown();
 
 export function showLogin(state) {
   element("login").hidden = false;
@@ -52,7 +53,8 @@ async function send(form, url, body, onDone, onChanged) {
     await post(url, body);
   } catch (error) {
     if (error.code === "wait") {
-      wait(button, error);
+      stopWait();
+      wait.start(error, element("login-error"), button);
       return;
     }
 
@@ -69,26 +71,8 @@ async function send(form, url, body, onDone, onChanged) {
   onDone();
 }
 
-// Shows the remaining time and keeps the button off until it is over.
-function wait(button, error) {
-  const end = Date.now() + error.retryAfter * 1000;
-  const tick = () => {
-    const seconds = Math.ceil((end - Date.now()) / 1000);
-    if (seconds > 0) {
-      element("login-error").textContent = error.message.replace(/\d+/, seconds);
-    } else {
-      stopWait();
-      element("login-error").textContent = "";
-    }
-  };
-  stopWait();
-  button.disabled = true;
-  timer = setInterval(tick, 1000);
-  tick();
-}
-
 function stopWait() {
-  clearInterval(timer);
+  wait.stop();
   for (const button of document.querySelectorAll("#login button[type=submit]")) {
     button.disabled = false;
   }
