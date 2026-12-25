@@ -1,9 +1,11 @@
 // Chooses between the login view and the app, and runs the frame.
 import { get, post } from "./api.js";
+import { setPdfPane } from "./build.js";
 import { isUnsaved } from "./editor.js";
 import { hideLogin, initLogin, showLogin } from "./login.js";
 import { askName } from "./name.js";
 import { initPasswordDialog, openPasswordDialog } from "./password.js";
+import { PdfPane } from "./pdf.js";
 import { initProjects, showRoute } from "./projects.js";
 import { closeProject } from "./tree.js";
 
@@ -158,6 +160,7 @@ initMenu();
 initPanes();
 initBorders();
 initProjects();
+setPdfPane(new PdfPane(element("pdf-view"), element("pdf-toolbar")));
 window.addEventListener("ltx:login", start);
 window.addEventListener("ltx:offline", checkSession);
 start();
