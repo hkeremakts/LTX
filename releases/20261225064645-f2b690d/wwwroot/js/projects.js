@@ -1,6 +1,8 @@
 // The list of projects, and which view the address asks for: /#/p/<project id> is a project.
 import { get, post } from "./api.js";
-import { ask, button, closeProject, create, initTree, loadTree, openProject, showDeleted } from "./tree.js";
+import {
+  ask, button, closeProject, create, initTree, leaveNotice, loadFailed, loadTree, loadWorked, openProject, showDeleted,
+} from "./tree.js";
 
 const element = (id) => document.getElementById(id);
 let asked = 0; // only the newest answer is shown
@@ -30,13 +32,15 @@ async function loadProjects() {
   try {
     [projects, deleted] = await Promise.all([get("api/projects"), get("api/projects/deleted")]);
   } catch (error) {
-    element("notice").textContent = error.message;
+    loadFailed(error.message);
     return;
   }
 
   if (number !== asked) {
     return;
   }
+
+  loadWorked();
 
   element("no-projects").hidden = projects.length > 0;
   element("projects-title").hidden = projects.length === 0;
@@ -103,7 +107,7 @@ export function initProjects() {
       return;
     }
 
-    element("notice").textContent = "";
+    leaveNotice(addressedProject() === null);
     for (const dialog of document.querySelectorAll("dialog[open]")) {
       dialog.close();
     }

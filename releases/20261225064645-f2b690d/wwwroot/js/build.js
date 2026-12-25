@@ -29,6 +29,7 @@ export async function buildWhenSaved(saved, run) {
 }
 
 const noPdf = "Build the project to see the PDF here.";
+const lost = "The connection was lost. The build goes on.";
 
 const element = (id) => document.getElementById(id);
 
@@ -145,6 +146,7 @@ export function receiveBuild(message) {
     builder = message.by;
     failure = "";
   } else {
+    failure = "";
     take(message.result);
   }
 
@@ -181,7 +183,8 @@ async function build() {
     });
   } catch (error) {
     if (current === turn) {
-      failure = `The build failed. ${error.message}`;
+      // fetch throws a TypeError when the network breaks; the server does not notice and builds on.
+      failure = error instanceof TypeError ? lost : `The build failed. ${error.message}`;
       show();
     }
 
