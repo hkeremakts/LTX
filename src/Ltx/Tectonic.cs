@@ -122,6 +122,11 @@ public sealed class Tectonic(AppPaths paths, IConfiguration config, IHostEnviron
 
     public async Task<TectonicRun> Run(string folder, string mainFile, TimeSpan limit, CancellationToken stop)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            throw new TectonicException("Building the PDF is switched off for the moment.");
+        }
+
         var program = await Program(stop);
         var output = Path.Combine(folder, "out");
         var home = Path.Combine(paths.Tools, "home");
