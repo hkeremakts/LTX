@@ -255,11 +255,20 @@ dialog h2 { margin: 0; font-size: 18px; }
   background: var(--paper);
 }
 
+/* The history takes the place of the PDF column. */
+#frame:has(#history:not([hidden])) #pdf { display: none; }
+#history { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+#history-list { flex: none; max-height: 35%; overflow: auto; margin: 0; }
+#history-note { margin: 0; color: var(--error); }
+#history-note:empty { display: none; }
+#history-view { flex: 1; min-height: 120px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+
 @media (max-width: 899px) {
   .panes { display: flex; }
   #frame { grid-template-columns: minmax(0, 1fr); }
   #frame .border, #frame > section { display: none; }
   #frame[data-pane="files"] #files { display: block; }
   #frame[data-pane="editor"] #editor,
-  #frame[data-pane="pdf"] #pdf { display: flex; }
+  #frame[data-pane="pdf"] #pdf,
+  #frame[data-pane="pdf"] #history { display: flex; }
 }
