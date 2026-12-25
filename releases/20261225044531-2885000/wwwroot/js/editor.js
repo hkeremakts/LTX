@@ -13,6 +13,7 @@ import { FileSync } from "./sync.js";
 
 const element = (id) => document.getElementById(id);
 const longest = 2_000_000; // characters; the server refuses more
+const patience = 5000; // how long a wish to follow waits for the cursor
 const readOnly = new Compartment();
 const language = new Compartment();
 
@@ -39,6 +40,7 @@ let waiting = [];
 let cursors = null; // tells the others where the own cursor is, while online
 let others = []; // the other people of the project
 let following = null; // the connection whose cursor is to be scrolled to once it is known
+let followTimer = null;
 let problems = []; // of the last build of the project
 let jump = null; // { item, line } to go to once the text is here
 
@@ -155,7 +157,7 @@ export function reset() {
 function drop() {
   file?.sync?.disconnected(); // stops its timer
   stopCursors();
-  following = null;
+  unfollow();
   jump = null;
   file = null;
   panel.close();
@@ -228,6 +230,10 @@ function startCursors() {
 // Takes the new list of the others and removes the cursors of those who are not in this file.
 export function showPeople(list) {
   others = list;
+  if (file && !others.some((one) => one.connection === following && one.item === file.id)) {
+    unfollow();
+  }
+
   if (!file?.sync) {
     return;
   }
@@ -241,14 +247,21 @@ export function showPeople(list) {
 
 // Scrolls to the cursor of a person, now or as soon as it arrives.
 export function follow(connection) {
+  unfollow();
   following = connection;
+  followTimer = setTimeout(unfollow, patience);
   scrollToFollowed();
+}
+
+function unfollow() {
+  clearTimeout(followTimer);
+  following = null;
 }
 
 function scrollToFollowed() {
   const cursor = file?.sync && view.state.field(cursorField).get(following);
   if (cursor) {
-    following = null;
+    unfollow();
     view.dispatch({ effects: EditorView.scrollIntoView(cursor.head, { y: "center" }) });
   }
 }
@@ -376,6 +389,8 @@ function load({ version, text }) {
       keymap.of([...searchKeymap, ...historyKeymap, ...defaultKeymap, indentWithTab]),
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ "aria-labelledby": "file-title" }),
+      // CodeMirror would insert the text of a dropped file.
+      EditorView.domEventHandlers({ drop: (event) => Boolean(event.dataTransfer?.types.includes("Files")) }),
       syntaxHighlighting(colours),
       language.of(languageOf(file.path)),
       readOnly.of(EditorState.readOnly.of(false)),
@@ -387,7 +402,7 @@ function load({ version, text }) {
       EditorView.updateListener.of((update) => {
         // Whoever goes on working is not pulled away any more.
         if (update.transactions.some((one) => ["select", "input", "delete"].some((kind) => one.isUserEvent(kind)))) {
-          following = null;
+          unfollow();
         }
 
         if (update.docChanged || update.transactions.length > 0) {
@@ -488,6 +503,11 @@ export function initEditor() {
     blocked: Boolean(file.blocked),
     shared: others.some((one) => one.item === file.id),
   } : null));
+  // Not the scroll event, which our own scrolling fires too.
+  for (const type of ["wheel", "touchstart", "pointerdown"]) {
+    element("code").addEventListener(type, unfollow, { passive: true });
+  }
+
   element("download-mine").addEventListener("click", download);
   element("reload").addEventListener("click", () => location.reload());
   element("restore").addEventListener("click", restore);

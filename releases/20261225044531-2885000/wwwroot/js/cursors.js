@@ -10,6 +10,7 @@ export const setCursor = StateEffect.define();
 export const clearCursor = StateEffect.define();
 
 // connection → { name, color, anchor, head, moves }; moves counts, so that the name shows again.
+// After text arrived at a cursor, "stayed" holds the place that its owner reports if someone else typed it.
 export const cursorField = StateField.define({
   create: () => new Map(),
   update(cursors, transaction) {
@@ -22,7 +23,7 @@ export const cursorField = StateField.define({
         ...cursor,
         anchor: transaction.changes.mapPos(cursor.anchor, side),
         head: transaction.changes.mapPos(cursor.head, side),
-        moves: cursor.moves + (remote && transaction.changes.touchesRange(cursor.head) ? 1 : 0),
+        stayed: stayedAfter(cursor, transaction.changes, remote),
       }]));
     }
 
@@ -33,7 +34,8 @@ export const cursorField = StateField.define({
         const anchor = within(effect.value.anchor);
         const head = within(effect.value.head);
         const old = next.get(connection);
-        const still = old && old.anchor === anchor && old.head === head;
+        const expected = old?.stayed ?? old;
+        const still = old && expected.anchor === anchor && expected.head === head;
         const moves = old ? old.moves + (still ? 0 : 1) : 0;
         next = new Map(next).set(connection, { name, color, anchor, head, moves });
       } else if (effect.is(clearCursor) && next.has(effect.value)) {
@@ -45,6 +47,51 @@ export const cursorField = StateField.define({
     return next;
   },
 });
+
+// The author of a change is not known here. The next message of the owner tells: behind the new text
+// if they typed it, still before it if someone else did.
+function stayedAfter({ anchor, head, stayed }, changes, remote) {
+  const before = (position) => changes.mapPos(position, -1);
+  if (stayed) {
+    return { anchor: before(stayed.anchor), head: before(stayed.head) };
+  }
+
+  if (!remote || !changes.touchesRange(head)) {
+    return undefined;
+  }
+
+  if (before(head) !== changes.mapPos(head, 1)) {
+    return { anchor: before(anchor), head: before(head) };
+  }
+
+  // Text was only deleted. Up to the cursor, its owner did it (backspace): no reported place counts as staying.
+  let backspace = false;
+  changes.iterChangedRanges((from, to) => {
+    backspace ||= from < head && to === head;
+  });
+  return backspace ? { anchor: -1, head: -1 } : undefined;
+}
+
+// Whether a name must open to the left of its cursor, because there is no room on the right.
+export function opensLeft(cursorX, nameWidth, rightEdge) {
+  return cursorX + nameWidth > rightEdge;
+}
+
+// A name has a size only after it is drawn, so its side is chosen in a measure step.
+const placeNames = {
+  read(view) {
+    const edge = view.scrollDOM.getBoundingClientRect().left + view.scrollDOM.clientWidth;
+    return [...view.contentDOM.querySelectorAll(".cm-person-name")].map((label) => ({
+      label,
+      left: opensLeft(label.parentElement.getBoundingClientRect().left, label.offsetWidth, edge),
+    }));
+  },
+  write(names) {
+    for (const { label, left } of names) {
+      label.classList.toggle("opens-left", left);
+    }
+  },
+};
 
 // The server counts in the confirmed text; this editor may have more. A cursor stays before own new text.
 export function toLocal(state, position) {
@@ -90,7 +137,11 @@ function draw(cursors) {
 }
 
 export function cursorExtension() {
-  return [cursorField, EditorView.decorations.from(cursorField, draw)];
+  return [
+    cursorField,
+    EditorView.decorations.from(cursorField, draw),
+    EditorView.updateListener.of((update) => update.view.requestMeasure(placeNames)),
+  ];
 }
 
 export class CursorSender {

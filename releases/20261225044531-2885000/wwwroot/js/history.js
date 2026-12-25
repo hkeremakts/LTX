@@ -3,6 +3,7 @@ import {
   EditorState, EditorView, getSyncedVersion, lineNumbers, sendableUpdates, unifiedMergeView,
 } from "../lib/codemirror.js";
 import { get } from "./api.js";
+import { ownStep } from "./sync.js";
 import { replaceChange, textsOf, undoChange } from "./undo.js";
 
 const element = (id) => document.getElementById(id);
@@ -10,6 +11,7 @@ const pageSize = 50; // of the server
 const attempts = 3;
 const pause = 1000; // between two loads of the list
 const gone = "This change is no longer in the text.";
+const unchangeable = "This file cannot be changed now.";
 const created = { id: 0, fromVersion: 0, toVersion: 0 };
 
 let openFile = () => null; // { id, view, blocked, shared } of the editor, or null
@@ -20,6 +22,7 @@ let selected = null; // the revision that is shown; "Created" has the id 0
 let preview = null; // the read-only editor
 let timer = null;
 let loaded = 0; // when the list was asked for last
+let loads = 0; // only the answer of the newest load of the list counts
 let wish = 0; // only the newest wish to show an entry counts
 let busy = false;
 let switched = false; // the narrow page was turned to this column
@@ -33,11 +36,10 @@ function label(revision) {
     return "Created";
   }
 
-  const name = revision.source === "claude" ? `Claude (${revision.author})` : revision.author;
   const time = new Date(revision.endedAt);
   const clock = time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const today = time.toDateString() === new Date().toDateString();
-  return `${name}, ${today ? clock : `${time.toLocaleDateString()} ${clock}`}`;
+  return `${revision.author}, ${today ? clock : `${time.toLocaleDateString()} ${clock}`}`;
 }
 
 function row(text, current, click) {
@@ -68,19 +70,20 @@ function showButtons() {
 // Loads the newest page and keeps the older entries that were loaded before.
 async function loadList() {
   const id = item;
+  const number = ++loads;
   loaded = Date.now();
   let page;
   try {
     page = await get(`api/items/${id}/history`);
   } catch (error) {
-    if (item === id) {
+    if (item === id && number === loads) {
       note(error.message);
     }
 
     return;
   }
 
-  if (item !== id) {
+  if (item !== id || number !== loads) {
     return;
   }
 
@@ -95,6 +98,16 @@ async function loadList() {
   }
 
   showList();
+
+  await followSelected();
+}
+
+// If the selected entry has grown, its preview is loaded again: the buttons must act on what is shown.
+async function followSelected() {
+  const now = entries.find((one) => one.id === selected?.id);
+  if (now && now.toVersion !== selected.toVersion) {
+    await reloadPreview(now);
+  }
 }
 
 async function loadOlder() {
@@ -119,6 +132,25 @@ function dropPreview() {
   preview = null;
 }
 
+// The texts before and after the revision.
+async function textsAt(id, { fromVersion: version, toVersion: to }) {
+  const answer = await get(`api/items/${id}/changes?from=${version}`);
+  return textsOf({ text: answer.text, from: version, to, updates: answer.updates.map((one) => one.changes) });
+}
+
+function previewState({ before, after }) {
+  return EditorState.create({
+    doc: after,
+    extensions: [
+      lineNumbers(),
+      EditorView.lineWrapping,
+      EditorState.readOnly.of(true),
+      EditorView.editable.of(false),
+      unifiedMergeView({ original: before, mergeControls: false }),
+    ],
+  });
+}
+
 // Shows the text after the revision, with what it changed.
 async function select(revision) {
   const id = item;
@@ -128,15 +160,9 @@ async function select(revision) {
   note("");
   showList();
   showButtons();
-  const { fromVersion: version, toVersion: to } = revision;
   let texts;
   try {
-    const answer = await get(`api/items/${id}/changes?from=${version}`);
-    if (mine !== wish) {
-      return;
-    }
-
-    texts = textsOf({ text: answer.text, from: version, to, updates: answer.updates.map((one) => one.changes) });
+    texts = await textsAt(id, revision);
   } catch (error) {
     if (mine === wish) {
       note(error.message);
@@ -145,20 +171,12 @@ async function select(revision) {
     return;
   }
 
+  if (mine !== wish) {
+    return;
+  }
+
   selected = revision;
-  preview = new EditorView({
-    parent: element("history-view"),
-    state: EditorState.create({
-      doc: texts.after,
-      extensions: [
-        lineNumbers(),
-        EditorView.lineWrapping,
-        EditorState.readOnly.of(true),
-        EditorView.editable.of(false),
-        unifiedMergeView({ original: texts.before, mergeControls: false }),
-      ],
-    }),
-  });
+  preview = new EditorView({ parent: element("history-view"), state: previewState(texts) });
   let first = null;
   replaceChange(texts.before, texts.after)?.iterChangedRanges((fromA) => {
     first = fromA;
@@ -169,6 +187,31 @@ async function select(revision) {
 
   showList();
   showButtons();
+  await followSelected();
+}
+
+// The selected entry has grown. Until its new text is here, the old one stays with the message and the
+// buttons. The view is kept, so that it stays where the user has scrolled to.
+async function reloadPreview(revision) {
+  const id = item;
+  const mine = wish; // not a new wish: a slow answer is still used when the next reload has started
+  const outdated = () => mine !== wish || selected.toVersion >= revision.toVersion;
+  let texts;
+  try {
+    texts = await textsAt(id, revision);
+  } catch (error) {
+    if (!outdated()) {
+      note(error.message);
+    }
+
+    return;
+  }
+
+  if (!outdated()) {
+    selected = revision;
+    preview.setState(previewState(texts));
+    showList();
+  }
 }
 
 // The file of the panel, if it can still be changed.
@@ -177,10 +220,17 @@ function target(id) {
   return item === id && file?.id === id && !file.blocked ? file : null;
 }
 
-// An ordinary change of the editor, so it is sent like typing.
+// Says why nothing happens, if the panel still shows the file.
+function refuse(id) {
+  if (item === id) {
+    note(unchangeable);
+  }
+}
+
+// A change of the editor like typing, but marked so that it gets its own entry in the history.
 function dispatch(view, changes) {
   const before = view.state.doc;
-  view.dispatch({ changes });
+  view.dispatch({ changes, userEvent: ownStep });
   note(view.state.doc === before ? "The text would become too long." : "");
 }
 
@@ -194,6 +244,7 @@ async function undo(id, revision) {
     const answer = await get(`api/items/${id}/changes?from=${version}`);
     const file = target(id);
     if (!file) {
+      refuse(id);
       return;
     }
 
@@ -226,6 +277,7 @@ async function goBack(id, revision) {
   const { text } = await get(`api/items/${id}/changes?from=${version}`);
   const file = target(id);
   if (!file) {
+    refuse(id);
     return;
   }
 
@@ -246,7 +298,7 @@ async function act(action) {
 
   const file = target(id);
   if (!file) {
-    note("This file cannot be changed now.");
+    refuse(id);
     return;
   }
 

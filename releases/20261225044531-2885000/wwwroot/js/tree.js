@@ -6,7 +6,7 @@ import { Live } from "./live.js";
 import { currentName } from "./name.js";
 import * as people from "./people.js";
 import { buildTree } from "./tree-model.js";
-import { startUpload } from "./upload.js";
+import { guardFileDrops, startUpload } from "./upload.js";
 
 const element = (id) => document.getElementById(id);
 const closed = new Set(); // folders the user has closed
@@ -19,6 +19,35 @@ let asked = 0; // only the newest answer is shown
 let live = null;
 let liveProject = null; // may outlast projectId until the text is saved
 let held = false; // another project was asked for while text was unsaved
+let loadError = null; // { text, goingBack }: the message of the load that failed last
+let question = 0; // only the newest question may use the dialog
+
+export function loadFailed(text) {
+  element("notice").textContent = text;
+  loadError = { text, goingBack: false };
+}
+
+// Removes the message of a failed load, but no other one.
+export function loadWorked() {
+  if (loadError?.goingBack) {
+    loadError.goingBack = false; // this load belongs to going back, so the message stays
+    return;
+  }
+
+  if (loadError && element("notice").textContent === loadError.text) {
+    element("notice").textContent = "";
+  }
+
+  loadError = null;
+}
+
+// Another address: the message goes, unless it says why the page went back to the list.
+export function leaveNotice(toList) {
+  if (!(toList && loadError?.goingBack)) {
+    element("notice").textContent = "";
+    loadError = null;
+  }
+}
 
 export function create(tag, properties = {}, ...children) {
   const node = Object.assign(document.createElement(tag), properties);
@@ -37,6 +66,7 @@ export function ask({ title, text = "", label, value = "", action, run, after })
   const dialog = element("ask-dialog");
   const input = element("ask-input");
   const submit = element("ask-action");
+  const number = ++question;
   element("ask-title").textContent = title;
   element("ask-text").textContent = text;
   element("ask-label").textContent = label ?? "";
@@ -53,10 +83,14 @@ export function ask({ title, text = "", label, value = "", action, run, after })
     let result;
     try {
       result = await run(input.value);
-      dialog.close();
+      if (number === question) {
+        dialog.close();
+      }
     } catch (error) {
-      element("ask-error").textContent = error.message;
-      submit.disabled = false;
+      if (number === question) {
+        element("ask-error").textContent = error.message;
+        submit.disabled = false;
+      }
     }
 
     await after(result); // also after an error: others may have changed something
@@ -255,8 +289,9 @@ export async function loadTree() {
     answer = await get(`api/projects/${encodeURIComponent(projectId)}/items`);
   } catch (error) {
     if (number === asked) {
-      element("notice").textContent = error.message;
+      loadFailed(error.message);
       if (error.code === "not_found" && !editor.isUnsaved()) {
+        loadError.goingBack = true;
         location.replace("#/");
       }
     }
@@ -265,6 +300,7 @@ export async function loadTree() {
   }
 
   if (number === asked) {
+    loadWorked();
     await applyTree(answer);
   }
 }
@@ -507,6 +543,7 @@ function createItem(kind, title) {
 
 export function initTree() {
   editor.initEditor();
+  guardFileDrops(window);
   build.initBuild({
     saved: editor.saved,
     post,
