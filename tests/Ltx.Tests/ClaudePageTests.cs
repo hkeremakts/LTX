@@ -47,12 +47,12 @@ public sealed class ClaudePageTests
     [InlineData("LTX")]
     [InlineData("Connectors")]
     [InlineData("Add custom connector")]
-    [InlineData("No sign-in")]
+    [InlineData("API key")]
     [InlineData("Plugins")]
     [InlineData("Continue")]
-    [InlineData("Add extra header")]
+    [InlineData("Send as")]
     [InlineData("Add anyway")]
-    [InlineData("required")]
+    [InlineData("Authorization: Bearer")]
     [InlineData(
         "On a Team or Enterprise plan only an Owner can add a connector, and everyone then shares its key and its "
         + "name. Claude Code works with a key of your own on every plan.")]

@@ -55,11 +55,10 @@ Whoever has it can read and change all projects, so do not put it in a repositor
 
 1. In Claude, open "Plugins", then "Connectors". Click "Add", then "Add custom connector".
 2. Paste the address that LTX shows into "Server URL" and click "Continue".
-3. Enter the name `LTX` and leave the sign-in method on "No sign-in". The warning that the server asked for
-   credentials is normal: the key comes in the next step.
-4. Click "Add extra header" and paste the header `Authorization` and the value that LTX shows. If you are asked,
-   mark the header as required.
-5. Click "Add anyway".
+3. Enter the name `LTX`.
+4. As the sign-in method choose "API key" and paste the key that LTX shows. If "Send as" is shown, choose
+   "Authorization: Bearer".
+5. Click "Add" (it can also be called "Add anyway").
 
 On a Team or Enterprise plan only an Owner can add a connector, and everyone then shares its key and its name.
 Claude Code works with a key of your own on every plan.

@@ -3,7 +3,7 @@ import { get, post } from "./api.js";
 import { cleanName, currentName } from "./name.js";
 
 const element = (id) => document.getElementById(id);
-const shown = ["url", "header", "value", "command"];
+const shown = ["url", "key", "command"];
 // Goes up when the dialog closes, so that a late answer never shows a key in a later one.
 let opening = 0;
 
