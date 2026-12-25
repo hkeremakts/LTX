@@ -42,6 +42,8 @@
         <button type="button" data-pane="editor" aria-pressed="true">Editor</button>
         <button type="button" data-pane="pdf" aria-pressed="false">PDF</button>
       </nav>
+      <ul id="people" class="people" aria-label="Others in this project" hidden></ul>
+      <span id="save-state" role="status"></span>
       <span id="notice" role="status"></span>
       <details id="menu" class="menu">
         <summary>Menu</summary>
@@ -81,15 +83,39 @@
       <div class="border" data-border="files" role="separator" aria-orientation="vertical"
            aria-label="Width of the file column" tabindex="0"></div>
       <section id="editor" aria-label="Editor">
+        <div class="build-bar">
+          <button type="button" id="build">Build</button>
+          <a id="open-pdf" target="_blank" hidden>Open PDF</a>
+          <span id="build-state" role="status"></span>
+        </div>
         <p id="file-title">Choose a file in the column Files.</p>
-        <textarea id="viewer" readonly spellcheck="false" aria-labelledby="file-title" hidden></textarea>
+        <div id="blocked" role="alert" hidden>
+          <span id="blocked-text"></span>
+          <button type="button" id="download-mine">Download my version</button>
+          <button type="button" id="reload">Reload</button>
+          <button type="button" id="restore">Restore file</button>
+        </div>
+        <div id="code" hidden></div>
         <img id="preview" alt="" hidden>
+        <ul id="problems" class="problems" aria-label="Problems of the last build" hidden></ul>
       </section>
       <div class="border" data-border="pdf" role="separator" aria-orientation="vertical"
            aria-label="Width of the PDF column" tabindex="0"></div>
       <section id="pdf" aria-label="PDF"></section>
     </main>
   </div>
+
+  <dialog id="name-dialog" aria-labelledby="name-title">
+    <form id="name-form">
+      <h2 id="name-title">Your name</h2>
+      <label for="name-input">Others see this name</label>
+      <input id="name-input" type="text" autocomplete="nickname" spellcheck="false">
+      <p id="name-error" class="error" role="alert"></p>
+      <div class="actions">
+        <button type="submit">OK</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="ask-dialog" aria-labelledby="ask-title">
     <form id="ask-form">

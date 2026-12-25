@@ -1,5 +1,10 @@
-// The tree of one project, the read-only view of a file, and the dialogs.
+// The tree of one project, its live connection, the view of a file, and the dialogs.
 import { get, post } from "./api.js";
+import * as build from "./build.js";
+import * as editor from "./editor.js";
+import { Live } from "./live.js";
+import { currentName } from "./name.js";
+import * as people from "./people.js";
 import { buildTree } from "./tree-model.js";
 import { startUpload } from "./upload.js";
 
@@ -11,6 +16,9 @@ let items = [];
 let selected = null;
 let shown = ""; // what the tree shows now, so that an unchanged tree is left alone
 let asked = 0; // only the newest answer is shown
+let live = null;
+let liveProject = null; // may outlast projectId until the text is saved
+let held = false; // another project was asked for while text was unsaved
 
 export function create(tag, properties = {}, ...children) {
   const node = Object.assign(document.createElement(tag), properties);
@@ -95,12 +103,125 @@ export async function showDeleted(title, load, restore, after) {
   }
 }
 
+function connect(id) {
+  const url = new URL(`ws?project=${encodeURIComponent(id)}`, location.href);
+  url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  liveProject = id;
+  live = new Live({
+    url: url.href,
+    name: currentName(),
+    openSocket: (address) => new WebSocket(address),
+    onMessage: receive,
+    onState: (state) => {
+      editor.setOnline(state === "online");
+      if (state === "offline") {
+        showPeople([]); // the next connection sends a new list
+        window.dispatchEvent(new Event("ltx:offline"));
+      }
+    },
+    setTimer: (run, ms) => {
+      setTimeout(run, ms);
+    },
+  });
+  const current = live;
+  editor.attach((message) => current.send(message));
+  build.resetBuild(id);
+  live.start();
+}
+
+function disconnect() {
+  live?.stop();
+  live = null;
+  liveProject = null;
+  editor.reset();
+  build.resetBuild(null);
+  showPeople([]);
+}
+
+function receive(message) {
+  if (message.type === "tree") {
+    takeTree(message);
+  } else if (message.type === "welcome") {
+    people.setSelf(message.connection);
+    build.rejoined();
+  } else if (message.type === "build") {
+    build.receiveBuild(message);
+  } else if (message.type === "people") {
+    showPeople(message.people);
+  } else {
+    editor.receive(message);
+  }
+}
+
+function showPeople(list) {
+  people.setPeople(list);
+  editor.showPeople(people.others());
+  people.renderBar(element("people"), goTo);
+  for (const marks of element("tree").querySelectorAll(".marks")) {
+    people.renderMarks(marks, marks.dataset.item);
+  }
+}
+
+// Opens the file that a person has open, and goes to their cursor.
+async function goTo(person) {
+  const item = items.find((one) => one.id === person.item);
+  if (!item) {
+    return;
+  }
+
+  reveal(item);
+  await choose(item);
+  if (editor.fileId() === item.id) {
+    editor.follow(person.connection);
+  }
+}
+
+// Opens the folders around a file.
+function reveal(item) {
+  for (const folder of items) {
+    if (folder.kind === "folder" && item.path.startsWith(`${folder.path}/`)) {
+      closed.delete(folder.id);
+    }
+  }
+}
+
+// Opens the file of a problem of the build, at its line.
+async function openProblem({ file, line }) {
+  const item = items.find((one) => one.path === file && one.kind !== "folder");
+  if (!item) {
+    return;
+  }
+
+  reveal(item);
+  await choose(item);
+  if (line && editor.fileId() === item.id) {
+    editor.goToLine(item.id, line);
+  }
+}
+
 export async function openProject(id) {
+  // The connection of the other project must stay until its text is saved.
+  if (liveProject !== null && liveProject !== id && editor.isUnsaved()) {
+    held = true;
+    location.replace(`#/p/${liveProject}`);
+    return;
+  }
+
+  if (liveProject !== id) {
+    disconnect();
+    connect(id);
+  }
+
+  if (held) {
+    held = false;
+    element("notice").textContent = "Wait until your text is saved.";
+  }
+
   if (id !== projectId) {
     projectId = id;
     project = null;
     items = [];
-    selected = null;
+    selected = editor.fileId();
     shown = "";
     closed.clear();
     element("project-name").textContent = "";
@@ -115,6 +236,11 @@ export async function openProject(id) {
 export function closeProject() {
   projectId = null;
   asked++;
+  editor.saved().then(() => {
+    if (projectId === null) {
+      disconnect();
+    }
+  });
 }
 
 // Loads the tree again. A project that is gone leads back to the list.
@@ -130,7 +256,7 @@ export async function loadTree() {
   } catch (error) {
     if (number === asked) {
       element("notice").textContent = error.message;
-      if (error.code === "not_found") {
+      if (error.code === "not_found" && !editor.isUnsaved()) {
         location.replace("#/");
       }
     }
@@ -138,10 +264,20 @@ export async function loadTree() {
     return;
   }
 
-  if (number !== asked) {
-    return;
+  if (number === asked) {
+    await applyTree(answer);
   }
+}
 
+// A tree of the server, newer than any answer that is still on its way.
+async function takeTree({ project: changed, items: list }) {
+  if (changed.id === projectId) {
+    asked++;
+    await applyTree({ project: changed, items: list });
+  }
+}
+
+async function applyTree(answer) {
   project = answer.project;
   items = answer.items;
   element("project-name").textContent = project.name;
@@ -177,7 +313,10 @@ function row({ item, name, children }) {
     label.setAttribute("aria-current", String(item.id === selected));
   }
 
-  const line = create("div", { className: "row" }, label, menu(item, name));
+  const marks = create("span", { className: "marks" });
+  marks.dataset.item = item.id;
+  people.renderMarks(marks, item.id);
+  const line = create("div", { className: "row" }, label, marks, menu(item, name));
   if (folder) {
     takeDrops(line, item);
   }
@@ -234,10 +373,19 @@ async function choose(item) {
   await showFile();
 }
 
-// Text files are shown read-only for now, images as a preview.
+// Text files are shown in the editor, images as a preview.
 async function showFile() {
   const item = items.find((one) => one.id === selected);
-  const viewer = element("viewer");
+  // A file that is gone stays in the editor: the server says "closed", and the text is kept.
+  if (!item && selected !== null && editor.fileId() === selected) {
+    return;
+  }
+
+  const wanted = selected;
+  if (!await editor.show(item?.kind === "text" ? item : null) || wanted !== selected) {
+    return;
+  }
+
   const title = element("file-title");
   const preview = element("preview");
   const image = item?.kind === "binary" && /\.(png|jpe?g|gif|webp)$/i.test(item.path);
@@ -252,36 +400,10 @@ async function showFile() {
     preview.removeAttribute("src");
   }
 
-  if (!item || item.kind !== "text") {
-    viewer.hidden = true;
-    viewer.value = "";
-    if (image) {
-      title.textContent = item.path;
-    } else {
-      title.textContent = item ? `${item.path} cannot be shown.` : "Choose a file in the column Files.";
-    }
-
-    return;
-  }
-
-  title.textContent = item.path;
-  let text;
-  try {
-    ({ text } = await get(`api/items/${item.id}/text`));
-  } catch (error) {
-    if (selected === item.id) {
-      viewer.hidden = true;
-      title.textContent = `${item.path}: ${error.message}`;
-    }
-
-    return;
-  }
-
-  if (selected === item.id) {
-    viewer.hidden = false;
-    if (viewer.value !== text) {
-      viewer.value = text; // left alone when equal, to keep the scroll position
-    }
+  if (item?.kind === "text" || image) {
+    title.textContent = item.path;
+  } else {
+    title.textContent = item ? `${item.path} cannot be shown.` : "Choose a file in the column Files.";
   }
 }
 
@@ -384,6 +506,14 @@ function createItem(kind, title) {
 }
 
 export function initTree() {
+  editor.initEditor();
+  build.initBuild({
+    saved: editor.saved,
+    post,
+    name: currentName,
+    open: openProblem,
+    mark: editor.showProblems,
+  });
   element("new-file").addEventListener("click", () => createItem("text", "New file"));
   element("new-folder").addEventListener("click", () => createItem("folder", "New folder"));
   element("upload").addEventListener("click", () => chooseFiles(""));
