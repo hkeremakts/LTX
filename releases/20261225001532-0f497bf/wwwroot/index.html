@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LTX</title>
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <main id="login" class="card" hidden>
+    <h1>LTX</h1>
+    <p id="unprepared" hidden>The setup code is missing in this release.</p>
+
+    <form id="setup-form" hidden>
+      <p>Set the team password. You need the setup code.</p>
+      <label for="setup-code">Setup code</label>
+      <input id="setup-code" type="password" autocomplete="off" required>
+      <label for="setup-password">Team password</label>
+      <input id="setup-password" type="password" autocomplete="new-password" required>
+      <label for="setup-repeat">Team password again</label>
+      <input id="setup-repeat" type="password" autocomplete="new-password" required>
+      <p id="setup-warning" class="warning" hidden>This password is short and easy to guess. You can still use it.</p>
+      <button type="submit">Set up</button>
+    </form>
+
+    <form id="login-form" hidden>
+      <label for="login-password">Team password</label>
+      <input id="login-password" type="password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+    </form>
+
+    <p id="login-error" class="error" role="alert"></p>
+    <p><a href="status.html">LTX status</a></p>
+  </main>
+
+  <div id="app" hidden>
+    <header class="topbar">
+      <strong>LTX</strong>
+      <nav class="panes" aria-label="Columns">
+        <button type="button" data-pane="files" aria-pressed="false">Files</button>
+        <button type="button" data-pane="editor" aria-pressed="true">Editor</button>
+        <button type="button" data-pane="pdf" aria-pressed="false">PDF</button>
+      </nav>
+      <span id="notice" role="status"></span>
+      <details id="menu" class="menu">
+        <summary>Menu</summary>
+        <div class="menu-items">
+          <button type="button" id="change-password">Change password</button>
+          <a href="status.html">Status</a>
+          <button type="button" id="sign-out">Sign out</button>
+        </div>
+      </details>
+    </header>
+    <main id="projects" class="projects" hidden>
+      <div id="no-projects" hidden>
+        <h1>No projects yet</h1>
+        <p>A project holds the files of one document. Create the first one.</p>
+      </div>
+      <h1 id="projects-title" hidden>Projects</h1>
+      <ul id="project-list" class="rows"></ul>
+      <div class="buttons">
+        <button type="button" id="new-project">New project</button>
+        <button type="button" id="deleted-projects" hidden>Deleted projects</button>
+      </div>
+    </main>
+    <main id="frame" data-pane="editor" hidden>
+      <section id="files" aria-label="Files">
+        <p><a href="#/">All projects</a></p>
+        <h2 id="project-name"></h2>
+        <div class="buttons">
+          <button type="button" id="new-file">New file</button>
+          <button type="button" id="new-folder">New folder</button>
+          <button type="button" id="deleted-files">Deleted files</button>
+        </div>
+        <ul id="tree" class="tree"></ul>
+      </section>
+      <div class="border" data-border="files" role="separator" aria-orientation="vertical"
+           aria-label="Width of the file column" tabindex="0"></div>
+      <section id="editor" aria-label="Editor">
+        <p id="file-title">Choose a file in the column Files.</p>
+        <textarea id="viewer" readonly spellcheck="false" aria-labelledby="file-title" hidden></textarea>
+      </section>
+      <div class="border" data-border="pdf" role="separator" aria-orientation="vertical"
+           aria-label="Width of the PDF column" tabindex="0"></div>
+      <section id="pdf" aria-label="PDF"></section>
+    </main>
+  </div>
+
+  <dialog id="ask-dialog" aria-labelledby="ask-title">
+    <form id="ask-form">
+      <h2 id="ask-title"></h2>
+      <p id="ask-text"></p>
+      <label id="ask-label" for="ask-input"></label>
+      <input id="ask-input" type="text" autocomplete="off" spellcheck="false">
+      <p id="ask-error" class="error" role="alert"></p>
+      <div class="actions">
+        <button type="button" id="ask-cancel">Cancel</button>
+        <button type="submit" id="ask-action">OK</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="deleted-dialog" aria-labelledby="deleted-title">
+    <h2 id="deleted-title"></h2>
+    <ul id="deleted-list" class="rows"></ul>
+    <p id="deleted-error" class="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="deleted-close">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="password-dialog" aria-labelledby="password-title">
+    <form id="password-form">
+      <h2 id="password-title">Change password</h2>
+      <p>Everyone else is signed out, and every Claude has to be connected again</p>
+      <label for="password-current">Current password</label>
+      <input id="password-current" type="password" autocomplete="current-password" required>
+      <label for="password-next">New password</label>
+      <input id="password-next" type="password" autocomplete="new-password" required>
+      <label for="password-repeat">New password again</label>
+      <input id="password-repeat" type="password" autocomplete="new-password" required>
+      <p id="password-warning" class="warning" hidden>This password is short and easy to guess. You can still use it.</p>
+      <p id="password-error" class="error" role="alert"></p>
+      <div class="actions">
+        <button type="button" id="password-cancel">Cancel</button>
+        <button type="submit">Change password</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
