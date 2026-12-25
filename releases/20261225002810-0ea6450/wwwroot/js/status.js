@@ -70,5 +70,34 @@ function checkWebSocket() {
   socket.onclose = () => finish(false);
 }
 
+// Only a signed-in browser gets the list; for others the section stays hidden.
+async function listErrors() {
+  let notes;
+  try {
+    const response = await fetch("api/errors", { cache: "no-store" });
+    if (!response.ok) {
+      return;
+    }
+    notes = await response.json();
+  } catch {
+    return; // The lines above already tell that the app does not answer.
+  }
+
+  const lines = notes.map((note) => {
+    const line = document.createElement("li");
+    line.textContent = `${new Date(note.at).toLocaleString()}: ${note.type}, ` +
+      `code: ${note.code ?? "none"}, method: ${note.method ?? "none"}`;
+    return line;
+  });
+  if (lines.length === 0) {
+    const none = document.createElement("li");
+    none.textContent = "None";
+    lines.push(none);
+  }
+  document.getElementById("error-list").replaceChildren(...lines);
+  document.getElementById("errors").hidden = false;
+}
+
 checkStart();
 checkWebSocket();
+listErrors();
