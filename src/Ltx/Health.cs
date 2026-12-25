@@ -29,13 +29,14 @@ public static class Health
         app.MapGet(Address, () =>
         {
             startup.RetryIfDue();
-            return Answer(startup.Report);
+            var report = startup.Report;
+            return Answer(report, Backup(app.Services, report));
         });
         app.Map(SocketAddress, SayHello);
     }
 
     /// <summary>tools/deploy.sh searches this answer, so names and compact form must stay.</summary>
-    internal static IResult Answer(StartReport report) => Results.Json(new
+    internal static IResult Answer(StartReport report, string backup) => Results.Json(new
     {
         version = AppPaths.VersionOf(AppContext.BaseDirectory),
         state = report.State,
@@ -44,7 +45,14 @@ public static class Health
         error = report.Error,
         data = report.Data,
         bits = Environment.Is64BitProcess ? 64 : 32,
+        backup,
     });
+
+    /// <summary>After a failed start there may be no data folder, so AppPaths is not asked for.</summary>
+    private static string Backup(IServiceProvider services, StartReport report) => report.State == "ok"
+        ? Upkeep.BackupState(
+            services.GetRequiredService<AppPaths>().Backups, services.GetRequiredService<TimeProvider>().GetUtcNow())
+        : "none";
 
     private static bool NeedsStart(PathString path)
     {

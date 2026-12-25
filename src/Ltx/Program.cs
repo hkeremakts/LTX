@@ -22,6 +22,8 @@ try
     builder.Services.AddSingleton<Tectonic>();
     builder.Services.AddSingleton<Builder>();
     builder.Services.AddSingleton<ClaudeKeys>();
+    builder.Services.AddSingleton<Upkeep>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<Upkeep>());
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddMcpServer(options => options.ServerInstructions = ClaudeTools.Instructions)
         .WithHttpTransport(options => options.Stateless = true)
@@ -64,6 +66,6 @@ catch (Exception error) when (error is not HostAbortedException && !started)
     app.Logger.LogError(error, "The app could not be built.");
     Security.UseHeaders(app);
     Security.UsePages(app);
-    app.MapGet("/api/health", () => Health.Answer(new StartReport("failed", "host", null, note, null)));
+    app.MapGet("/api/health", () => Health.Answer(new StartReport("failed", "host", null, note, null), "none"));
     app.Run();
 }
