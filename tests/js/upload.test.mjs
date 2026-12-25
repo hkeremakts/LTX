@@ -108,6 +108,36 @@ test("uploadAll with no files sends nothing", async () => {
   assert.deepEqual(await uploadAll([], () => assert.fail("must not send"), never), []);
 });
 
+// A window that takes listeners, and what they do with a drag of the given kinds.
+async function guarded(type, types) {
+  const { guardFileDrops } = await load();
+  assert.equal(typeof guardFileDrops, "function", "upload.js must export guardFileDrops(target)");
+  const listeners = {};
+  guardFileDrops({
+    addEventListener: (name, run) => {
+      listeners[name] = run;
+    },
+  });
+  let prevented = false;
+  listeners[type]?.({
+    dataTransfer: { types },
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  return prevented;
+}
+
+for (const type of ["dragover", "drop"]) {
+  test(`${type} of files anywhere on the window is prevented`, async () => {
+    assert.equal(await guarded(type, ["Files"]), true);
+  });
+
+  test(`${type} of text is left to the browser`, async () => {
+    assert.equal(await guarded(type, ["text/plain"]), false);
+  });
+}
+
 test("uploadAddress puts the path into the query only", async () => {
   const { uploadAddress } = await load();
   const path = "img/Şekil 1 & 2 #%+?.png";

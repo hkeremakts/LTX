@@ -41,6 +41,7 @@ const element = (id) => {
 
 const calls = []; // what the PDF column was told
 let answer; // ends the build that was asked for here
+let fail; // ends it with an error
 let ready;
 
 async function start(project = "p1") {
@@ -50,8 +51,9 @@ async function start(project = "p1") {
     globalThis.window = { addEventListener() {}, open() {} };
     build.initBuild({
       saved: async () => {},
-      post: () => new Promise((resolve) => {
+      post: () => new Promise((resolve, reject) => {
         answer = resolve;
+        fail = reject;
       }),
       name: () => "Ayşe",
       open() {},
@@ -215,4 +217,47 @@ test("a new connection or another project ends the Building line", async () => {
   build.receiveBuild({ type: "build", state: "running", by: "Ayşe" });
   build.resetBuild("p2");
   assert.equal(element("pdf-state").textContent, "");
+});
+
+const lost = "The connection was lost. The build goes on.";
+const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+async function failedRequest(error) {
+  const build = await start();
+  element("build").listeners.click();
+  await pause();
+  fail(error);
+  await pause();
+  return build;
+}
+
+test("a build whose request breaks through the network says that the build goes on", async () => {
+  await failedRequest(new TypeError("Failed to fetch"));
+
+  assert.equal(element("build-state").textContent, lost);
+});
+
+test("a build that the server refuses still says that it failed", async () => {
+  const { ApiError } = await import("../../src/Ltx/wwwroot/js/api.js");
+
+  await failedRequest(new ApiError(400, "bad_request", "No main file."));
+
+  assert.equal(element("build-state").textContent, "The build failed. No main file.");
+});
+
+test("the result of done replaces the message about the lost connection", async () => {
+  const build = await failedRequest(new TypeError("Failed to fetch"));
+
+  build.receiveBuild(done());
+
+  assert.equal(element("build-state").textContent, "");
+});
+
+test("the result of done replaces an earlier failure message", async () => {
+  const { ApiError } = await import("../../src/Ltx/wwwroot/js/api.js");
+  const build = await failedRequest(new ApiError(502, undefined, "The server answered 502."));
+
+  build.receiveBuild(done());
+
+  assert.equal(element("build-state").textContent, "");
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  ChangeSet, EditorSelection, EditorState, collab, getSyncedVersion, receiveUpdates, sendableUpdates,
+  ChangeSet, EditorSelection, EditorState, EditorView, collab, getSyncedVersion, receiveUpdates, sendableUpdates,
 } from "../../src/Ltx/wwwroot/lib/codemirror.js";
 
 const load = () => import("../../src/Ltx/wwwroot/js/cursors.js");
@@ -280,4 +280,63 @@ test("after stop nothing is sent any more", async (t) => {
   tick(1000);
 
   assert.deepEqual(sent, []);
+});
+
+// The drawn cursor. The page draws it anew, and shows its name again, when it is not equal to the old one.
+function drawn(me) {
+  for (const set of me.state.facet(EditorView.decorations)) {
+    for (const range = set.iter(); range.value; range.next()) {
+      if (range.value.spec.widget) {
+        return range.value.spec.widget;
+      }
+    }
+  }
+
+  return assert.fail("no cursor is drawn");
+}
+
+test("a third person who types at a cursor does not make its name appear again", async () => {
+  const me = await editor("abc");
+  me.show("ali", 3);
+  const before = drawn(me);
+
+  me.arrive(3, "x");
+  assert.equal(drawn(me).eq(before), true, "the name must not show again when the text arrives");
+  // Ali's cursor stayed before the text of the third person, and Ali's browser says so.
+  me.show("ali", 3);
+
+  assert.deepEqual(me.cursor("ali"), [3, 3]);
+  assert.equal(drawn(me).eq(before), true, "the name must not show again when Ali reports the same place");
+});
+
+test("a person who types makes the name at their cursor appear again", async () => {
+  const me = await editor("abc");
+  me.show("ali", 3);
+  const before = drawn(me);
+
+  me.arrive(3, "x");
+  me.show("ali", 4);
+
+  assert.equal(drawn(me).eq(before), false);
+});
+
+test("a person who moves after a third one typed there makes the name appear again", async () => {
+  const me = await editor("abc");
+  me.show("ali", 3);
+  const before = drawn(me);
+
+  me.arrive(3, "x");
+  me.show("ali", 1);
+
+  assert.equal(drawn(me).eq(before), false);
+});
+
+test("a name opens to the left only when there is no room on the right", async () => {
+  const { opensLeft } = await load();
+
+  assert.equal(typeof opensLeft, "function", "cursors.js must export opensLeft(cursorX, nameWidth, rightEdge)");
+  assert.equal(opensLeft(100, 50, 400), false);
+  assert.equal(opensLeft(350, 50, 400), false);
+  assert.equal(opensLeft(351, 50, 400), true);
+  assert.equal(opensLeft(400, 50, 400), true);
 });
