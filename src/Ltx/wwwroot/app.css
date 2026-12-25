@@ -20,7 +20,7 @@ body {
   font: 15px/1.4 system-ui, sans-serif;
 }
 
-code, pre, textarea { font: var(--code-font); }
+code, pre { font: var(--code-font); }
 a { color: var(--accent); }
 
 button, input, summary {
@@ -52,6 +52,18 @@ form button[type="submit"] { margin-top: 8px; }
 .warning { color: var(--soft); margin: 0; }
 
 .card { max-width: 360px; margin: 10vh auto; padding: 0 16px; }
+.card.over {
+  position: fixed;
+  inset: 10vh 0 auto;
+  z-index: 10;
+  max-height: 80vh;
+  overflow: auto;
+  margin: 0 auto;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 0 0 100vmax rgb(35 33 29 / 50%);
+}
 
 .topbar {
   display: flex;
@@ -63,7 +75,7 @@ form button[type="submit"] { margin-top: 8px; }
   border-bottom: 1px solid var(--line);
 }
 
-#notice { color: var(--soft); }
+#notice, #save-state { color: var(--soft); }
 .panes { display: none; gap: 4px; }
 .panes [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 
@@ -127,18 +139,21 @@ dialog h2 { margin: 0; font-size: 18px; }
 .row details[open] { flex-basis: 100%; text-align: right; }
 .row details .menu-items { position: static; margin-top: 4px; }
 
-#editor { padding: 0 8px 8px; }
-#editor textarea {
-  display: block;
-  width: 100%;
-  height: calc(100% - 56px);
-  resize: none;
-  padding: 8px;
-  background: var(--paper);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
+#editor { display: flex; flex-direction: column; padding: 0 8px 8px; }
+#blocked { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 8px; color: var(--error); }
+#blocked button { color: var(--ink); }
+#code { flex: 1; min-height: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.cm-editor { height: 100%; }
+.cm-editor .cm-scroller { font: var(--code-font); }
+.cm-editor .cm-gutters { background: var(--panel); color: var(--soft); border-color: var(--line); }
+.cm-editor .cm-content { caret-color: var(--ink); }
+#code .cm-activeLine, #code .cm-activeLineGutter { background: rgb(31 92 87 / 7%); }
+.tok-keyword { color: var(--accent); }
+.tok-atom { color: #7A4B12; }
+.tok-string { color: #3F6B1F; }
+.tok-comment { color: var(--soft); font-style: italic; }
+.tok-bracket { color: #5B4A8A; }
+.tok-invalid { color: var(--error); }
 #file-title { overflow-wrap: anywhere; }
 #preview { display: block; max-width: 100%; }
 
@@ -158,6 +173,6 @@ dialog h2 { margin: 0; font-size: 18px; }
   #frame { grid-template-columns: minmax(0, 1fr); }
   #frame .border, #frame section { display: none; }
   #frame[data-pane="files"] #files,
-  #frame[data-pane="editor"] #editor,
   #frame[data-pane="pdf"] #pdf { display: block; }
+  #frame[data-pane="editor"] #editor { display: flex; }
 }

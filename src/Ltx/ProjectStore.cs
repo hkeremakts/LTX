@@ -321,17 +321,6 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
         return restored;
     }
 
-    /// <summary>T-005 replaces its users.</summary>
-    public string ReadText(string itemId) => Read(connection =>
-    {
-        if (LivingItem(connection, itemId).Kind != "text")
-        {
-            throw BadRequest();
-        }
-
-        return TextOf(connection, itemId);
-    });
-
     public Item CreateBinary(string projectId, string path, byte[] data)
     {
         var clean = ItemPath.Clean(path);

@@ -57,8 +57,8 @@ public static class ProjectApi
         }));
         app.MapPost("/api/items/{id}/restore", (string id, ProjectStore store) =>
             Answer(() => Results.Json(store.Restore(id))));
-        app.MapGet("/api/items/{id}/text", (string id, ProjectStore store) =>
-            Answer(() => Results.Json(new { text = store.ReadText(id) })));
+        app.MapGet("/api/items/{id}/text", (string id, LiveDocs docs) =>
+            Answer(() => Results.Json(new { text = docs.Read(id).Text })));
     }
 
     /// <summary>Runs the action and turns a refusal of the store into the error of the API.</summary>

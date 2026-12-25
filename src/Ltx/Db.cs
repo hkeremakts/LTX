@@ -25,6 +25,14 @@ public sealed class Db(AppPaths paths)
         """
         CREATE TABLE blobs(item_id TEXT PRIMARY KEY REFERENCES items(id), data BLOB NOT NULL);
         """,
+        """
+        CREATE TABLE updates(item_id TEXT NOT NULL REFERENCES items(id), version INTEGER NOT NULL, client_id TEXT NOT NULL,
+          author TEXT NOT NULL, at INTEGER NOT NULL, changes TEXT NOT NULL, PRIMARY KEY(item_id, version)) WITHOUT ROWID;
+        CREATE TABLE revisions(id INTEGER PRIMARY KEY, item_id TEXT NOT NULL REFERENCES items(id), author TEXT NOT NULL,
+          source TEXT NOT NULL, from_version INTEGER NOT NULL, to_version INTEGER NOT NULL,
+          started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL);
+        CREATE INDEX revisions_item ON revisions(item_id, id);
+        """,
     ];
 
     private readonly Lock _gate = new();

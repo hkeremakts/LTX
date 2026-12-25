@@ -15,6 +15,8 @@ try
     builder.Services.AddSingleton<Attempts>();
     builder.Services.AddSingleton<Auth>();
     builder.Services.AddSingleton<ProjectStore>();
+    builder.Services.AddSingleton<LiveDocs>();
+    builder.Services.AddSingleton<LiveHub>();
 
     var app = builder.Build();
     app.Lifetime.ApplicationStarted.Register(() => started = true);
@@ -22,6 +24,18 @@ try
     AuthApi.Map(app);
     ProjectApi.Map(app);
     FileApi.Map(app);
+    app.Map("/ws", async (HttpContext context) =>
+    {
+        if (!context.WebSockets.IsWebSocketRequest)
+        {
+            await Security.Error("bad_request", StatusCodes.Status400BadRequest).ExecuteAsync(context);
+            return;
+        }
+
+        var hub = context.RequestServices.GetRequiredService<LiveHub>();
+        using var socket = await context.WebSockets.AcceptWebSocketAsync();
+        await hub.Handle(socket, context.Request.Query["project"].ToString(), context.RequestAborted);
+    });
     app.Services.GetRequiredService<Startup>().Run();
     app.Run();
 }

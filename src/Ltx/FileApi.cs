@@ -12,10 +12,10 @@ public static class FileApi
     public static void Map(WebApplication app)
     {
         app.MapPost("/api/projects/{id}/upload", Upload);
-        app.MapGet("/api/items/{id}/content", (string id, HttpContext context, ProjectStore store) =>
-            Answer(() => Content(id, context, store)));
-        app.MapGet("/api/projects/{id}/zip", (string id, ProjectStore store, AppPaths paths) =>
-            Answer(() => Zip(id, store, paths)));
+        app.MapGet("/api/items/{id}/content", (string id, HttpContext context, ProjectStore store, LiveDocs docs) =>
+            Answer(() => Content(id, context, store, docs)));
+        app.MapGet("/api/projects/{id}/zip", (string id, ProjectStore store, LiveDocs docs, AppPaths paths) =>
+            Answer(() => Zip(id, store, docs, paths)));
     }
 
     private static async Task<IResult> Upload(string id, HttpRequest request, ProjectStore store)
@@ -69,10 +69,10 @@ public static class FileApi
         return body.ToArray();
     }
 
-    private static IResult Content(string id, HttpContext context, ProjectStore store)
+    private static IResult Content(string id, HttpContext context, ProjectStore store, LiveDocs docs)
     {
         var item = store.Get(id);
-        var data = item.Kind == "text" ? Encoding.UTF8.GetBytes(store.ReadText(id)) : store.ReadBytes(id);
+        var data = item.Kind == "text" ? Encoding.UTF8.GetBytes(docs.Read(id).Text) : store.ReadBytes(id);
         var name = item.Path[(item.Path.LastIndexOf('/') + 1)..];
         var type = FileKind.PreviewType(name);
         if (type is null || context.Request.Query["download"] == "1")
@@ -87,7 +87,7 @@ public static class FileApi
         return Results.Bytes(data, type);
     }
 
-    private static IResult Zip(string id, ProjectStore store, AppPaths paths)
+    private static IResult Zip(string id, ProjectStore store, LiveDocs docs, AppPaths paths)
     {
         Directory.CreateDirectory(paths.Builds);
         // The file disappears when it is closed, after sending or after an error.
@@ -109,7 +109,8 @@ public static class FileApi
                     if (data is not null)
                     {
                         using var entry = zip.CreateEntry(item.Path).Open();
-                        entry.Write(data);
+                        // The store only knows the snapshot of a text.
+                        entry.Write(item.Kind == "text" ? Encoding.UTF8.GetBytes(docs.Read(item.Id).Text) : data);
                     }
                     else if (!used.Contains(ItemPath.Key(item.Path)))
                     {
