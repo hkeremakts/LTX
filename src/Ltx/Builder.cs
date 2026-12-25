@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Ltx;
 
 public sealed record BuildResult(
-    bool Ok, long At, int Milliseconds, string By, IReadOnlyList<Problem> Problems, bool HasPdf);
+    bool Ok, long At, int Milliseconds, string By, IReadOnlyList<Problem> Problems, bool HasPdf, long? PdfAt = null);
 
 /// <summary>Builds projects: one build per project, at most two on the server.</summary>
 /// <remarks>
@@ -167,9 +167,10 @@ public sealed class Builder
         }
 
         Store.GetProject(projectId); // deleted in the meantime: not found
-        var result = new BuildResult(
-            ok, _clock.GetUtcNow().ToUnixTimeMilliseconds(), (int)watch.ElapsedMilliseconds, by, problems,
-            PdfFile(projectId) is not null);
+        var at = _clock.GetUtcNow().ToUnixTimeMilliseconds();
+        var hasPdf = PdfFile(projectId) is not null;
+        long? pdfAt = ok ? at : hasPdf ? Last(projectId)?.PdfAt : null;
+        var result = new BuildResult(ok, at, (int)watch.ElapsedMilliseconds, by, problems, hasPdf, pdfAt);
         Remember(projectId, result);
         hub.Broadcast(projectId, new { type = "build", state = "done", result });
         return result;

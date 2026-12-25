@@ -1,5 +1,5 @@
-// The Build button, the link to the PDF and the list of problems. It must load without a DOM, so it
-// imports nothing and gets what it needs from initBuild.
+// The Build button, the link to the PDF, the list of problems and what the PDF column shows. It must
+// load without a DOM, so it imports nothing and gets what it needs from initBuild and setPdfPane.
 
 export const runningText = "Building… The first build on a server can take several minutes.";
 
@@ -28,6 +28,8 @@ export async function buildWhenSaved(saved, run) {
   return await run();
 }
 
+const noPdf = "Build the project to see the PDF here.";
+
 const element = (id) => document.getElementById(id);
 
 let page = null; // { saved, post, name, open, mark }
@@ -39,6 +41,13 @@ let running = false; // the server says that the project is building
 let waiting = false; // for the text to be saved
 let result = null;
 let failure = "";
+let builder = ""; // who started the running build
+let pane = null; // { show(url), clear(message) }
+let shownPdf = null; // the address that the PDF column was asked for last
+
+export function setPdfPane(next) {
+  pane = next;
+}
 
 function show() {
   let text = failure;
@@ -49,6 +58,32 @@ function show() {
   }
 
   element("build-state").textContent = text;
+  element("pdf-state").textContent = running ? `Building… (${builder})` : "";
+}
+
+function clockTime(at) {
+  const time = new Date(at);
+  return [time.getHours(), time.getMinutes()].map((part) => String(part).padStart(2, "0")).join(":");
+}
+
+function showPdf() {
+  const url = result?.hasPdf
+    ? `api/projects/${encodeURIComponent(project)}/pdf?at=${result.pdfAt ?? result.at}`
+    : null;
+  if (url === null) {
+    pane?.clear(noPdf);
+  } else if (url !== shownPdf) {
+    pane?.show(url);
+  }
+
+  shownPdf = url;
+
+  const note = element("pdf-note");
+  note.hidden = url === null || result.ok;
+  if (!note.hidden) {
+    const time = result.pdfAt ? ` (${clockTime(result.pdfAt)})` : "";
+    note.textContent = `This is the PDF of the last good build${time}`;
+  }
 }
 
 function showResult() {
@@ -74,6 +109,7 @@ function showResult() {
   }));
   list.hidden = problems.length === 0;
   page.mark(problems);
+  showPdf();
 }
 
 // An answer may arrive after the message about a newer build.
@@ -106,6 +142,7 @@ export function rejoined() {
 export function receiveBuild(message) {
   running = message.state === "running";
   if (running) {
+    builder = message.by;
     failure = "";
   } else {
     take(message.result);
