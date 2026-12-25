@@ -1,7 +1,6 @@
 // The view before signing in: the setup, the password question or why neither works.
 import { post } from "./api.js";
-import { countdown } from "./countdown.js";
-import { watchLength } from "./password.js";
+import { countdown, watchLength } from "./password.js";
 
 const element = (id) => document.getElementById(id);
 const wait = countdown();
