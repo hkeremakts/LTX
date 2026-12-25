@@ -88,6 +88,7 @@
           <button type="button" id="build">Build</button>
           <a id="open-pdf" target="_blank" hidden>Open PDF</a>
           <span id="build-state" role="status"></span>
+          <button type="button" id="history-open">History</button>
         </div>
         <p id="file-title">Choose a file in the column Files.</p>
         <div id="blocked" role="alert" hidden>
@@ -114,6 +115,18 @@
         <p id="pdf-note" hidden></p>
         <div class="pdf-box">
           <div id="pdf-view"></div>
+        </div>
+      </section>
+      <section id="history" aria-label="History" hidden>
+        <div class="buttons">
+          <button type="button" id="history-close">Close</button>
+        </div>
+        <ul id="history-list" class="rows"></ul>
+        <p id="history-note" role="status"></p>
+        <div id="history-view"></div>
+        <div class="buttons">
+          <button type="button" id="history-undo">Undo this change</button>
+          <button type="button" id="history-back">Go back to this version</button>
         </div>
       </section>
     </main>

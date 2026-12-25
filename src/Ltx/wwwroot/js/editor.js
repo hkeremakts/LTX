@@ -8,6 +8,7 @@ import {
 import { post } from "./api.js";
 import { errorLines } from "./build.js";
 import { CursorSender, clearCursor, cursorExtension, cursorField, setCursor, toLocal } from "./cursors.js";
+import * as panel from "./history.js";
 import { FileSync } from "./sync.js";
 
 const element = (id) => document.getElementById(id);
@@ -157,6 +158,8 @@ function drop() {
   following = null;
   jump = null;
   file = null;
+  panel.close();
+  panel.available(false);
   element("code").hidden = true;
   element("blocked").hidden = true;
 }
@@ -322,6 +325,10 @@ export function receive(message) {
     return;
   }
 
+  if (message.type === "updates") {
+    panel.changed();
+  }
+
   if (refused) {
     block(message.type);
   } else if (!file.blocked) {
@@ -401,6 +408,7 @@ function load({ version, text }) {
   }
 
   file.sync = sync;
+  panel.available(true);
   element("code").hidden = false;
   startCursors();
   markErrors();
@@ -474,6 +482,12 @@ function download() {
 }
 
 export function initEditor() {
+  panel.init(() => (file?.sync ? {
+    id: file.id,
+    view,
+    blocked: Boolean(file.blocked),
+    shared: others.some((one) => one.item === file.id),
+  } : null));
   element("download-mine").addEventListener("click", download);
   element("reload").addEventListener("click", () => location.reload());
   element("restore").addEventListener("click", restore);

@@ -122,10 +122,11 @@ function initPanes() {
 function initBorders() {
   for (const border of document.querySelectorAll(".border")) {
     const name = border.dataset.border;
-    const column = element(name);
+    // The history panel stands in the place of the PDF column.
+    const shown = (id) => element(id === "pdf" && !element("history").hidden ? "history" : id);
     const direction = name === "files" ? 1 : -1;
     const resize = (width) => {
-      const other = element(name === "files" ? "pdf" : "files").offsetWidth;
+      const other = shown(name === "files" ? "pdf" : "files").offsetWidth;
       const most = Math.max(120, frame.clientWidth - other - 200);
       frame.style.setProperty(`--${name}`, `${Math.min(Math.max(width, 120), most)}px`);
     };
@@ -134,7 +135,7 @@ function initBorders() {
       event.preventDefault();
       border.setPointerCapture(event.pointerId);
       const from = event.clientX;
-      const width = column.offsetWidth;
+      const width = shown(name).offsetWidth;
       const move = (moved) => resize(width + direction * (moved.clientX - from));
       border.addEventListener("pointermove", move);
       border.addEventListener("lostpointercapture", () => border.removeEventListener("pointermove", move),
@@ -144,7 +145,7 @@ function initBorders() {
       const step = { ArrowLeft: -20, ArrowRight: 20 }[event.key];
       if (step) {
         event.preventDefault();
-        resize(column.offsetWidth + direction * step);
+        resize(shown(name).offsetWidth + direction * step);
       }
     });
   }
