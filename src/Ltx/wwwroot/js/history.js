@@ -36,11 +36,10 @@ function label(revision) {
     return "Created";
   }
 
-  const name = revision.source === "claude" ? `Claude (${revision.author})` : revision.author;
   const time = new Date(revision.endedAt);
   const clock = time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const today = time.toDateString() === new Date().toDateString();
-  return `${name}, ${today ? clock : `${time.toLocaleDateString()} ${clock}`}`;
+  return `${revision.author}, ${today ? clock : `${time.toLocaleDateString()} ${clock}`}`;
 }
 
 function row(text, current, click) {
@@ -100,7 +99,11 @@ async function loadList() {
 
   showList();
 
-  // The selected entry has grown: the buttons must act on what is shown.
+  await followSelected();
+}
+
+// If the selected entry has grown, its preview is loaded again: the buttons must act on what is shown.
+async function followSelected() {
   const now = entries.find((one) => one.id === selected?.id);
   if (now && now.toVersion !== selected.toVersion) {
     await reloadPreview(now);
@@ -184,6 +187,7 @@ async function select(revision) {
 
   showList();
   showButtons();
+  await followSelected();
 }
 
 // The selected entry has grown. Until its new text is here, the old one stays with the message and the

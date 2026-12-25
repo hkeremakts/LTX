@@ -113,6 +113,28 @@ test("a selected entry that has grown gets its preview loaded again", async (t) 
   await settle(); // the panel is not busy any more for the next test
 });
 
+test("an entry that grows while its preview is loading is loaded again", async (t) => {
+  await open(t);
+  waiting("/history")[0].answer([first]);
+  await settle();
+  await click(0);
+  await reload(t);
+  waiting("/history")[0].answer([entry(5, "Ali", 0, 2)]);
+  await settle();
+  waiting("/changes")[0].answer(one);
+  await settle();
+
+  assert.equal(waiting("/changes").length, 1);
+});
+
+test("the stored name of Claude is shown as it is", async (t) => {
+  await open(t);
+  waiting("/history")[0].answer([{ ...entry(7, "Claude (Ali)", 0, 1), source: "claude" }]);
+  await settle();
+
+  assert.equal(names()[0], "Claude (Ali)");
+});
+
 test("a selected entry that did not grow is not loaded again", async (t) => {
   await selected(t);
 

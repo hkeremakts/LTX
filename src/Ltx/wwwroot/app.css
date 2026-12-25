@@ -147,15 +147,16 @@ dialog h2 { margin: 0; font-size: 18px; }
 .rows .name, .row .name { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .tree { margin-top: 8px; }
 .tree ul { padding-left: 14px; }
-/* Marks that do not fit beside the whole file name go to their own line. They come after the menu, so that
-   the menu stays beside the name. */
-.tree .row .name { flex-basis: auto; max-width: calc(100% - 3.5rem); }
-.tree .row .marks { order: 1; }
+/* Marks that do not fit beside the whole file name go to their own line. The closed menu has its own place
+   on the right, so that it always stays beside the name. */
+.tree .row { position: relative; padding-right: 40px; }
+.tree .row .name { flex-basis: auto; }
+.tree .row details:not([open]) { position: absolute; top: 2px; right: 0; }
 .row .name { background: none; border-color: transparent; padding: 2px 6px; }
 .row .name[aria-current="true"] { border-color: var(--accent); color: var(--accent); }
 .row summary { list-style: none; padding: 0 8px; }
 .row details[open] { flex-basis: 100%; text-align: right; }
-.tree .row details[open] { order: 2; } /* the open menu is below the marks */
+.tree .row details[open] { margin-right: -40px; }
 .row details .menu-items { position: static; margin-top: 4px; }
 
 #editor { display: flex; flex-direction: column; padding: 0 8px 8px; }

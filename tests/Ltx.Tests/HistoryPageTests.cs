@@ -73,7 +73,6 @@ public sealed class HistoryPageTests
     [InlineData("This change is no longer in the text.")]
     [InlineData("Others have this file open")]
     [InlineData("Created")]
-    [InlineData("Claude")]
     [InlineData("unifiedMergeView")]
     [InlineData("undoChange")]
     [InlineData("textsOf")]
