@@ -50,21 +50,24 @@ public sealed class Upkeep : BackgroundService
     /// <summary>Runs if the last run is 24 hours old or more. True if it ran.</summary>
     public bool RunIfDue()
     {
-        var now = _clock.GetUtcNow();
-        var claim = Text(now);
-        if (!Claim(now))
+        if (Claim() is not DateTimeOffset now)
         {
             return false;
         }
 
         try
         {
-            Backup(now);
+            if (!Backup(now))
+            {
+                _log.LogWarning("Too little free disk space for a backup, so nothing was cleared.");
+                TryAgainSoon(now);
+                return true;
+            }
         }
         catch (Exception error)
         {
             _log.LogError(error, "The backup failed, so nothing was cleared.");
-            TryAgainSoon(now, claim);
+            TryAgainSoon(now);
             return true;
         }
 
@@ -161,11 +164,18 @@ public sealed class Upkeep : BackgroundService
         }
     }
 
-    /// <summary>Notes this run as the last one if it is due, so that only one process works.</summary>
-    private bool Claim(DateTimeOffset now)
+    /// <summary>
+    /// Notes this run as the last one if it is due, so that only one process works. Returns the time
+    /// of the run, or null if it is not due.
+    /// </summary>
+    private DateTimeOffset? Claim()
     {
         using var connection = Db.Open();
         using var transaction = connection.BeginTransaction(deferred: false); // BEGIN IMMEDIATE
+
+        // Read the clock only now. A time read before the wait for the lock can be older than the
+        // claim of the process that held it, which would then look like a clock that was set back.
+        var now = _clock.GetUtcNow();
 
         // A last run in the future means the clock was set back. It must not block.
         using var command = connection.Command(
@@ -180,16 +190,16 @@ public sealed class Upkeep : BackgroundService
             ("$latest", now.ToUnixTimeMilliseconds()));
         var claimed = command.ExecuteNonQuery() == 1;
         transaction.Commit();
-        return claimed;
+        return claimed ? now : null;
     }
 
-    private void TryAgainSoon(DateTimeOffset now, string claim) => Try(
+    private void TryAgainSoon(DateTimeOffset now) => Try(
         () =>
         {
             using var connection = Db.Open();
             connection.Command(
                 "UPDATE settings SET value = $value WHERE key = $key AND value = $claim",
-                ("$value", Text(now - Every + Retry)), ("$key", Key), ("$claim", claim)).Run();
+                ("$value", Text(now - Every + Retry)), ("$key", Key), ("$claim", Text(now))).Run();
         },
         "The next try of the backup could not be noted.");
 
@@ -205,7 +215,8 @@ public sealed class Upkeep : BackgroundService
         }
     }
 
-    private void Backup(DateTimeOffset now)
+    /// <summary>False if there is too little free disk space for a backup.</summary>
+    private bool Backup(DateTimeOffset now)
     {
         var folder = Paths.Backups;
         Directory.CreateDirectory(folder);
@@ -225,7 +236,7 @@ public sealed class Upkeep : BackgroundService
                     * (long)connection.Command("PRAGMA page_size").Value()!;
                 if (FreeSpace() is long free && free / 2 < size)
                 {
-                    throw new IOException("There is too little free disk space for a backup.");
+                    return false;
                 }
 
                 connection.Command("VACUUM INTO $file", ("$file", temporary)).Run();
@@ -250,6 +261,8 @@ public sealed class Upkeep : BackgroundService
         {
             Try(() => File.Delete(file), "An old backup could not be deleted.");
         }
+
+        return true;
     }
 
     private static void Check(string file)
