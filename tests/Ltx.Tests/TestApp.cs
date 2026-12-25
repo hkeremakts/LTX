@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 
@@ -39,7 +40,16 @@ public sealed class TestApp : WebApplicationFactory<Program>
         {
             Settings[key] = value;
         }
+
+        BackgroundUpkeep = before.BackgroundUpkeep;
+        LogsDir = before.LogsDir;
     }
+
+    /// <summary>False: the app never calls Upkeep itself, so that only the test does.</summary>
+    public bool BackgroundUpkeep { get; set; } = true;
+
+    /// <summary>AppPaths.Logs of the app. Change it only before the app is used for the first time.</summary>
+    public string? LogsDir { get; set; }
 
     public string DataDir { get; }
 
@@ -112,7 +122,29 @@ public sealed class TestApp : WebApplicationFactory<Program>
         {
             services.AddSingleton<TimeProvider>(Clock);
             services.AddSingleton<ILoggerProvider>(new Recorder(Logged));
+            if (LogsDir is not null)
+            {
+                services.AddSingleton(new AppPaths(DataDir, "fixed", "dev") { Logs = LogsDir });
+            }
+
+            if (!BackgroundUpkeep)
+            {
+                RemoveUpkeepTimer(services);
+            }
         });
+    }
+
+    private static void RemoveUpkeepTimer(IServiceCollection services)
+    {
+        var timers = services.Where(one => one.ServiceType == typeof(IHostedService)
+            && (one.ImplementationType == typeof(Upkeep)
+                || one.ImplementationFactory?.Method.ReturnType == typeof(Upkeep))).ToList();
+        if (timers.Count != 1)
+        {
+            throw new InvalidOperationException("Register Upkeep in Program.cs as the task T-011 shows.");
+        }
+
+        services.Remove(timers[0]);
     }
 
     protected override void Dispose(bool disposing)

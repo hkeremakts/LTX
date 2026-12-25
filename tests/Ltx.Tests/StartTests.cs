@@ -44,13 +44,14 @@ public sealed class StartTests
         Assert.Contains("\"state\":\"ok\"", body);
         var json = JsonDocument.Parse(body).RootElement;
         Assert.Equal(
-            ["version", "state", "step", "reason", "error", "data", "bits"],
+            ["version", "state", "step", "reason", "error", "data", "bits", "backup"],
             json.EnumerateObject().Select(property => property.Name));
         Assert.Equal(JsonValueKind.Null, json.GetProperty("step").ValueKind);
         Assert.Equal(JsonValueKind.Null, json.GetProperty("reason").ValueKind);
         Assert.Equal(JsonValueKind.Null, json.GetProperty("error").ValueKind);
         Assert.Equal("fixed", Text(json, "data"));
         Assert.Equal(Environment.Is64BitProcess ? 64 : 32, json.GetProperty("bits").GetInt32());
+        Assert.Equal("none", Text(json, "backup"));
     }
 
     [Fact]
