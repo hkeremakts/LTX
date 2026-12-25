@@ -3,6 +3,7 @@ import { get, post } from "./api.js";
 import * as editor from "./editor.js";
 import { Live } from "./live.js";
 import { currentName } from "./name.js";
+import * as people from "./people.js";
 import { buildTree } from "./tree-model.js";
 import { startUpload } from "./upload.js";
 
@@ -109,10 +110,11 @@ function connect(id) {
     url: url.href,
     name: currentName(),
     openSocket: (address) => new WebSocket(address),
-    onMessage: (message) => (message.type === "tree" ? takeTree(message) : editor.receive(message)),
+    onMessage: receive,
     onState: (state) => {
       editor.setOnline(state === "online");
       if (state === "offline") {
+        showPeople([]); // the next connection sends a new list
         window.dispatchEvent(new Event("ltx:offline"));
       }
     },
@@ -130,6 +132,47 @@ function disconnect() {
   live = null;
   liveProject = null;
   editor.reset();
+  showPeople([]);
+}
+
+function receive(message) {
+  if (message.type === "tree") {
+    takeTree(message);
+  } else if (message.type === "welcome") {
+    people.setSelf(message.connection);
+  } else if (message.type === "people") {
+    showPeople(message.people);
+  } else {
+    editor.receive(message);
+  }
+}
+
+function showPeople(list) {
+  people.setPeople(list);
+  editor.showPeople(people.others());
+  people.renderBar(element("people"), goTo);
+  for (const marks of element("tree").querySelectorAll(".marks")) {
+    people.renderMarks(marks, marks.dataset.item);
+  }
+}
+
+// Opens the file that a person has open, and goes to their cursor.
+async function goTo(person) {
+  const item = items.find((one) => one.id === person.item);
+  if (!item) {
+    return;
+  }
+
+  for (const folder of items) {
+    if (folder.kind === "folder" && item.path.startsWith(`${folder.path}/`)) {
+      closed.delete(folder.id);
+    }
+  }
+
+  await choose(item);
+  if (editor.fileId() === item.id) {
+    editor.follow(person.connection);
+  }
 }
 
 export async function openProject(id) {
@@ -246,7 +289,10 @@ function row({ item, name, children }) {
     label.setAttribute("aria-current", String(item.id === selected));
   }
 
-  const line = create("div", { className: "row" }, label, menu(item, name));
+  const marks = create("span", { className: "marks" });
+  marks.dataset.item = item.id;
+  people.renderMarks(marks, item.id);
+  const line = create("div", { className: "row" }, label, marks, menu(item, name));
   if (folder) {
     takeDrops(line, item);
   }

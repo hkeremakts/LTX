@@ -6,28 +6,42 @@ using System.Threading.Channels;
 
 namespace Ltx;
 
+/// <summary>Someone in a project: a browser, or a Claude that has just worked there.</summary>
+public sealed record Person(string Connection, string Name, int Color, string? Item, bool Claude);
+
 /// <summary>The WebSocket connections of the browsers and what is sent to them.</summary>
 public sealed class LiveHub
 {
     private const int LongestMessage = 4 * 1024 * 1024;
     private const int LongestQueue = 1000;
+    private const int Colors = 8; // --person-0 … --person-7 in app.css
     private const WebSocketCloseStatus WrongInput = (WebSocketCloseStatus)4000;
 
     // Time for the last messages and the closing; after it the connection is cut.
     private static readonly TimeSpan ClosingTime = TimeSpan.FromSeconds(3);
 
+    // How long Claude is listed after its last call.
+    private static readonly TimeSpan ClaudeStays = TimeSpan.FromSeconds(60);
+
     private readonly LiveDocs _docs;
     private readonly ProjectStore _store;
     private readonly IHostApplicationLifetime _life;
-    private readonly Lock _gate = new(); // guards the set, the names and the open files
+    private readonly TimeProvider _clock;
+
+    // Guards the set, the names, the open files, the cursors and the Claudes. A list of people is
+    // made and queued inside it, so that an older one never follows a newer one.
+    private readonly Lock _gate = new();
     private readonly Lock _trees = new(); // so that an older tree never follows a newer one
     private readonly HashSet<Connection> _connections = [];
+    private readonly Dictionary<(string ProjectId, string Name), ClaudePerson> _claudes = [];
 
-    public LiveHub(LiveDocs docs, ProjectStore store, Auth auth, IHostApplicationLifetime life)
+    public LiveHub(
+        LiveDocs docs, ProjectStore store, Auth auth, IHostApplicationLifetime life, TimeProvider clock)
     {
         _docs = docs;
         _store = store;
         _life = life;
+        _clock = clock;
         docs.Changed += SendChange;
         store.TreeChanged += SendTree;
         auth.AllSignedOut += () => CloseAll(WebSocketCloseStatus.PolicyViolation);
@@ -63,6 +77,10 @@ public sealed class LiveHub
             lock (_gate)
             {
                 _connections.Remove(connection);
+                if (connection.Name is not null)
+                {
+                    SendPeople(connection.ProjectId);
+                }
             }
 
             connection.Close(WebSocketCloseStatus.NormalClosure);
@@ -76,6 +94,70 @@ public sealed class LiveHub
         foreach (var connection in Joined(projectId))
         {
             connection.Send(data);
+        }
+    }
+
+    /// <summary>
+    /// Lists Claude with the file it works on for a while, and shows its cursor there.
+    /// The name is that of the owner of the key.
+    /// </summary>
+    public void ShowClaude(string projectId, string name, string itemId, int position, long version)
+    {
+        var item = IsOwnText(projectId, itemId) ? itemId : null;
+        ClaudePerson? claude;
+        lock (_gate)
+        {
+            if (!_claudes.TryGetValue((projectId, name), out claude))
+            {
+                claude = new ClaudePerson(name, FreeColor(projectId));
+                _claudes.Add((projectId, name), claude);
+            }
+
+            claude.Item = item;
+            if (claude.Cursor?.Item != item)
+            {
+                claude.Cursor = null;
+            }
+
+            // A new timer for each call: one that has already fired finds that it is outdated.
+            claude.Timer?.Dispose();
+            var call = new object();
+            claude.Call = call;
+            claude.Timer = _clock.CreateTimer(
+                _ => ForgetClaude(projectId, name, call), null, ClaudeStays, Timeout.InfiniteTimeSpan);
+            SendPeople(projectId);
+        }
+
+        if (item is null)
+        {
+            return;
+        }
+
+        var cursor = new CursorPlace(item, version, position, position);
+        LookAt(item, state =>
+        {
+            lock (_gate)
+            {
+                if (_claudes.GetValueOrDefault((projectId, name)) == claude && claude.Item == item
+                    && Fits(cursor, state))
+                {
+                    claude.Cursor = cursor;
+                    PassOn(null, claude.Id, cursor);
+                }
+            }
+        });
+    }
+
+    private void ForgetClaude(string projectId, string name, object call)
+    {
+        lock (_gate)
+        {
+            if (_claudes.TryGetValue((projectId, name), out var claude) && claude.Call == call)
+            {
+                claude.Timer?.Dispose();
+                _claudes.Remove((projectId, name));
+                SendPeople(projectId);
+            }
         }
     }
 
@@ -102,6 +184,105 @@ public sealed class LiveHub
 
     private static void SendRejected(Connection connection, string itemId) =>
         Send(connection, new { type = "rejected", item = itemId, message = "This change could not be saved." });
+
+    private static object CursorMessage(string connectionId, CursorPlace cursor) => new
+    {
+        type = "cursor",
+        connection = connectionId,
+        item = cursor.Item,
+        version = cursor.Version,
+        anchor = cursor.Anchor,
+        head = cursor.Head,
+    };
+
+    private static bool Fits(CursorPlace cursor, DocState state) =>
+        cursor.Version == state.Version
+        && cursor.Anchor >= 0 && cursor.Anchor <= state.Text.Length
+        && cursor.Head >= 0 && cursor.Head <= state.Text.Length;
+
+    // Inside _gate.
+    private void PassOn(Connection? sender, string senderId, CursorPlace cursor)
+    {
+        var data = Serialize(CursorMessage(senderId, cursor));
+        foreach (var reader in _connections.Where(one => one != sender && one.Item == cursor.Item))
+        {
+            reader.Send(data);
+        }
+    }
+
+    // Inside the lock of the file and _gate: the cursors of the others that fit this text.
+    private void SendCursors(Connection reader, string itemId, DocState state)
+    {
+        var known = _connections
+            .Where(one => one != reader)
+            .Select(one => (one.Id, one.Cursor))
+            .Concat(_claudes
+                .Where(one => one.Key.ProjectId == reader.ProjectId)
+                .Select(one => (one.Value.Id, one.Value.Cursor)));
+        foreach (var (id, cursor) in known)
+        {
+            if (cursor is not null && cursor.Item == itemId && Fits(cursor, state))
+            {
+                Send(reader, CursorMessage(id, cursor));
+            }
+        }
+    }
+
+    private void LookAt(string itemId, Action<DocState> look)
+    {
+        try
+        {
+            _docs.Look(itemId, look);
+        }
+        catch (StoreException)
+        {
+            // Deleted in the meantime: there is nothing to point at.
+        }
+    }
+
+    private void SendPeople(string projectId)
+    {
+        lock (_gate)
+        {
+            var joined = Joined(projectId);
+            if (joined.Count == 0)
+            {
+                return;
+            }
+
+            var people = joined
+                .Select(one => new Person(one.Id, one.Name!, one.Color, one.Listed, false))
+                .Concat(_claudes
+                    .Where(one => one.Key.ProjectId == projectId)
+                    .Select(one => one.Value)
+                    .Select(one => new Person(one.Id, $"Claude ({one.Name})", one.Color, one.Item, true)))
+                .OrderBy(one => one.Name, StringComparer.InvariantCultureIgnoreCase)
+                .ThenBy(one => one.Connection, StringComparer.Ordinal)
+                .ToList();
+            var data = Serialize(new { type = "people", people });
+            foreach (var connection in joined)
+            {
+                connection.Send(data);
+            }
+        }
+    }
+
+    /// <summary>The colour that the fewest in the project use, the lowest of those. Inside _gate.</summary>
+    private int FreeColor(string projectId)
+    {
+        var uses = new int[Colors];
+        foreach (var connection in Joined(projectId))
+        {
+            uses[connection.Color]++;
+        }
+
+        foreach (var claude in _claudes.Where(one => one.Key.ProjectId == projectId))
+        {
+            uses[claude.Value.Color]++;
+        }
+
+        return Array.IndexOf(uses, uses.Min());
+    }
 
     private List<Connection> Joined(string projectId)
     {
@@ -137,11 +318,15 @@ public sealed class LiveHub
         lock (_trees)
         {
             var connections = Joined(projectId);
-            if (connections.Count == 0)
+            lock (_gate)
             {
-                return;
+                if (connections.Count == 0 && !_claudes.Keys.Any(key => key.ProjectId == projectId))
+                {
+                    return;
+                }
             }
 
+            var changed = false;
             var (tree, files) = Tree(projectId);
             foreach (var connection in connections)
             {
@@ -152,6 +337,17 @@ public sealed class LiveHub
                     {
                         gone = item;
                         connection.Item = null;
+                    }
+
+                    if (connection.Listed is string listed && !files.Contains(listed))
+                    {
+                        connection.Listed = null;
+                        changed = true;
+                    }
+
+                    if (connection.Cursor is CursorPlace cursor && !files.Contains(cursor.Item))
+                    {
+                        connection.Cursor = null;
                     }
                 }
 
@@ -164,6 +360,24 @@ public sealed class LiveHub
                 if (tree is not null)
                 {
                     connection.Send(tree);
+                }
+            }
+
+            lock (_gate)
+            {
+                foreach (var (key, claude) in _claudes)
+                {
+                    if (key.ProjectId == projectId && claude.Item is string item && !files.Contains(item))
+                    {
+                        claude.Item = null;
+                        claude.Cursor = null;
+                        changed = true;
+                    }
+                }
+
+                if (changed)
+                {
+                    SendPeople(projectId);
                 }
             }
         }
@@ -265,6 +479,8 @@ public sealed class LiveHub
                     return Open(connection, message);
                 case "push":
                     return Push(connection, message);
+                case "cursor":
+                    return MoveCursor(connection, message);
                 default:
                     return false;
             }
@@ -307,6 +523,13 @@ public sealed class LiveHub
         return value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out version) && version >= 0;
     }
 
+    private static bool Number(JsonElement message, string name, out long number)
+    {
+        number = 0;
+        return Field(message, name, out var value)
+            && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out number);
+    }
+
     private bool Join(Connection connection, string? given)
     {
         var name = given?.Trim();
@@ -337,7 +560,9 @@ public sealed class LiveHub
 
                 Send(connection, new { type = "welcome", connection = connection.Id, name = free });
                 connection.Send(tree);
+                connection.Color = FreeColor(connection.ProjectId); // before it counts as joined
                 connection.Name = free;
+                SendPeople(connection.ProjectId);
             }
         }
 
@@ -362,41 +587,109 @@ public sealed class LiveHub
             since = version;
         }
 
-        SetItem(connection, null);
-        if (!IsOwnText(connection, itemId))
+        Show(connection, itemId, since);
+        Publish(connection);
+        return true;
+    }
+
+    private void Show(Connection connection, string itemId, long? since)
+    {
+        lock (_gate)
+        {
+            connection.Item = null;
+            if (connection.Cursor?.Item != itemId)
+            {
+                connection.Cursor = null;
+            }
+        }
+
+        if (!IsOwnText(connection.ProjectId, itemId))
         {
             SendClosed(connection, itemId);
-            return true;
+            return;
         }
 
         try
         {
             _docs.Open(itemId, since, (state, updates) =>
             {
-                SetItem(connection, itemId);
-                Send(connection, since is long from
-                    ? Updates(itemId, from, updates)
-                    : new { type = "doc", item = itemId, version = state.Version, text = state.Text });
+                lock (_gate)
+                {
+                    connection.Item = itemId;
+                    Send(connection, since is long from
+                        ? Updates(itemId, from, updates)
+                        : new { type = "doc", item = itemId, version = state.Version, text = state.Text });
+                    SendCursors(connection, itemId, state);
+                }
             });
         }
         catch (StoreException error) when (error.Code == "bad_request")
         {
             SendRejected(connection, itemId); // a version above the current one
-            return true;
+            return;
         }
         catch (StoreException error) when (error.Code == "not_found")
         {
             SendClosed(connection, itemId);
-            return true;
+            return;
         }
 
         // Deleted while it was opened: the tree may have been sent before the file was registered.
-        if (!IsOwnText(connection, itemId))
+        if (!IsOwnText(connection.ProjectId, itemId))
         {
             SetItem(connection, null);
             SendClosed(connection, itemId);
         }
+    }
 
+    // Only the end of an open is told, so opening the same file again never lists it as closed.
+    private void Publish(Connection connection)
+    {
+        lock (_gate)
+        {
+            if (connection.Cursor?.Item != connection.Item)
+            {
+                connection.Cursor = null;
+            }
+
+            if (connection.Listed != connection.Item)
+            {
+                connection.Listed = connection.Item;
+                SendPeople(connection.ProjectId);
+            }
+        }
+    }
+
+    private bool MoveCursor(Connection connection, JsonElement message)
+    {
+        if (Text(message, "item") is not string itemId
+            || !Number(message, "version", out var version)
+            || !Number(message, "anchor", out var anchor)
+            || !Number(message, "head", out var head))
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            if (connection.Item != itemId)
+            {
+                return true;
+            }
+        }
+
+        var cursor = new CursorPlace(itemId, version, anchor, head);
+        LookAt(itemId, state =>
+        {
+            lock (_gate)
+            {
+                if (connection.Item == itemId && connection.Cursor != cursor && Fits(cursor, state))
+                {
+                    connection.Cursor = cursor;
+                    PassOn(connection, connection.Id, cursor);
+                }
+            }
+        });
         return true;
     }
 
@@ -424,7 +717,9 @@ public sealed class LiveHub
             updates.Add(new Update(clientId, connection.Name!, changes.GetRawText()));
         }
 
-        var result = IsOwnText(connection, itemId) ? _docs.Push(itemId, version, updates) : PushResult.Closed;
+        var result = IsOwnText(connection.ProjectId, itemId)
+            ? _docs.Push(itemId, version, updates)
+            : PushResult.Closed;
         switch (result)
         {
             case PushResult.Stale:
@@ -441,12 +736,12 @@ public sealed class LiveHub
         return true;
     }
 
-    private bool IsOwnText(Connection connection, string itemId)
+    private bool IsOwnText(string projectId, string itemId)
     {
         try
         {
             var item = _store.Get(itemId);
-            return item.ProjectId == connection.ProjectId && item.Kind == "text";
+            return item.ProjectId == projectId && item.Kind == "text";
         }
         catch (StoreException error) when (error.Code == "not_found")
         {
@@ -460,6 +755,26 @@ public sealed class LiveHub
         {
             connection.Item = itemId;
         }
+    }
+
+    private sealed record CursorPlace(string Item, long Version, long Anchor, long Head);
+
+    private sealed class ClaudePerson(string name, int color)
+    {
+        public string Name { get; } = name;
+
+        public string Id { get; } = $"claude:{name}";
+
+        public int Color { get; } = color;
+
+        public string? Item { get; set; }
+
+        public CursorPlace? Cursor { get; set; }
+
+        public ITimer? Timer { get; set; }
+
+        /// <summary>Stands for the last call; only its timer counts.</summary>
+        public object? Call { get; set; }
     }
 
     /// <summary>One browser: its socket and the queue of what it still has to get.</summary>
@@ -480,7 +795,15 @@ public sealed class LiveHub
 
         public string? Name { get; set; }
 
+        /// <summary>The file whose changes and cursors this browser gets.</summary>
         public string? Item { get; set; }
+
+        /// <summary>The open file as the list of people tells it.</summary>
+        public string? Listed { get; set; }
+
+        public CursorPlace? Cursor { get; set; }
+
+        public int Color { get; set; }
 
         public bool Closing => _closing;
 

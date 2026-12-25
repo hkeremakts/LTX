@@ -6,6 +6,14 @@
   --soft: #6E675B;
   --accent: #1F5C57;
   --error: #A4372B;
+  --person-0: #A4372B;
+  --person-1: #1F5C9E;
+  --person-2: #3F6B1F;
+  --person-3: #6A3D9A;
+  --person-4: #8A5300;
+  --person-5: #00696B;
+  --person-6: #A0246B;
+  --person-7: #454F5E;
   --code-font: 14px ui-monospace, Menlo, Consolas, monospace;
   color-scheme: light;
 }
@@ -167,6 +175,51 @@ dialog h2 { margin: 0; font-size: 18px; }
 .buttons a { padding: 4px 12px; }
 .row.drop { outline: 2px dashed var(--accent); outline-offset: -2px; }
 #upload-list { max-height: 50vh; overflow: auto; overflow-wrap: anywhere; }
+
+.person-0 { --person: var(--person-0); }
+.person-1 { --person: var(--person-1); }
+.person-2 { --person: var(--person-2); }
+.person-3 { --person: var(--person-3); }
+.person-4 { --person: var(--person-4); }
+.person-5 { --person: var(--person-5); }
+.person-6 { --person: var(--person-6); }
+.person-7 { --person: var(--person-7); }
+
+/* The others in the top bar; many of them scroll, the bar keeps its height. */
+.people { display: flex; gap: 4px; min-width: 0; margin: 0; padding: 2px; overflow-x: auto; list-style: none; }
+.people li { flex: none; }
+.people button { color: var(--person); border-color: var(--person); padding: 1px 8px; }
+.marks { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.mark { color: var(--person); border: 1px solid var(--person); border-radius: 6px; padding: 0 4px; font-size: 12px; }
+.mark, .people button {
+  max-width: 9em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The cursors of the others. The line takes no room, so that moving never moves the text. */
+#code .cm-content { padding-top: 1.4em; }
+#code .cm-scroller { overflow-x: hidden; }
+.cm-person-cursor { position: relative; margin: 0 -1px; border-left: 2px solid var(--person); }
+.cm-person-selection { background: color-mix(in srgb, var(--person) 18%, transparent); }
+.cm-person-name {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  z-index: 2;
+  max-width: 12em;
+  overflow: hidden;
+  padding: 0 4px;
+  background: var(--person);
+  color: var(--paper);
+  font: 11px/1.3 system-ui, sans-serif;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  animation: person-name-fade 0.4s 3s forwards;
+}
+@keyframes person-name-fade { to { opacity: 0; visibility: hidden; } }
 
 @media (max-width: 899px) {
   .panes { display: flex; }

@@ -2,9 +2,11 @@
 import {
   Compartment, EditorState, EditorView, HighlightStyle, StreamLanguage, Transaction, bracketMatching, defaultKeymap,
   drawSelection, highlightActiveLine, highlightActiveLineGutter, highlightSelectionMatches, highlightSpecialChars,
-  history, historyKeymap, indentWithTab, keymap, lineNumbers, search, searchKeymap, stex, syntaxHighlighting, tags,
+  getSyncedVersion, history, historyKeymap, indentWithTab, keymap, lineNumbers, search, searchKeymap, stex,
+  syntaxHighlighting, tags,
 } from "../lib/codemirror.js";
 import { post } from "./api.js";
+import { CursorSender, clearCursor, cursorExtension, cursorField, setCursor, toLocal } from "./cursors.js";
 import { FileSync } from "./sync.js";
 
 const element = (id) => document.getElementById(id);
@@ -32,6 +34,9 @@ let file = null; // { id, path, sync, blocked }; sync is null until the text is 
 let turn = 0; // only the newest wish to show a file counts
 const opens = new Map(); // item → opens without a version that are not answered yet
 let waiting = [];
+let cursors = null; // tells the others where the own cursor is, while online
+let others = []; // the other people of the project
+let following = null; // the connection whose cursor is to be scrolled to once it is known
 
 export const fileId = () => file?.id ?? null;
 
@@ -91,6 +96,8 @@ export function reset() {
 
 function drop() {
   file?.sync?.disconnected(); // stops its timer
+  stopCursors();
+  following = null;
   file = null;
   element("code").hidden = true;
   element("blocked").hidden = true;
@@ -144,11 +151,72 @@ function answersOpen(item) {
   return left <= 0 && file?.id === item && !file.sync;
 }
 
+function stopCursors() {
+  cursors?.stop();
+  cursors = null;
+}
+
+// A new sender each time, because the server knows nothing about the cursor of a new connection.
+function startCursors() {
+  stopCursors();
+  cursors = new CursorSender({ item: file.id, send: (message) => send(message) });
+  cursors.changed(view.state);
+}
+
+// Takes the new list of the others and removes the cursors of those who are not in this file.
+export function showPeople(list) {
+  others = list;
+  if (!file?.sync) {
+    return;
+  }
+
+  const here = new Set(others.filter((one) => one.item === file.id).map((one) => one.connection));
+  const gone = [...view.state.field(cursorField).keys()].filter((connection) => !here.has(connection));
+  if (gone.length > 0) {
+    view.dispatch({ effects: gone.map((connection) => clearCursor.of(connection)) });
+  }
+}
+
+// Scrolls to the cursor of a person, now or as soon as it arrives.
+export function follow(connection) {
+  following = connection;
+  scrollToFollowed();
+}
+
+function scrollToFollowed() {
+  const cursor = file?.sync && view.state.field(cursorField).get(following);
+  if (cursor) {
+    following = null;
+    view.dispatch({ effects: EditorView.scrollIntoView(cursor.head, { y: "center" }) });
+  }
+}
+
+function showCursor({ connection, item, version, anchor, head }) {
+  const person = others.find((one) => one.connection === connection);
+  if (!person || !file?.sync || item !== file.id || version !== getSyncedVersion(view.state)) {
+    return;
+  }
+
+  view.dispatch({
+    effects: setCursor.of({
+      connection,
+      name: person.name,
+      color: person.color,
+      anchor: toLocal(view.state, anchor),
+      head: toLocal(view.state, head),
+    }),
+  });
+  if (following === connection) {
+    scrollToFollowed();
+  }
+}
+
 export function setOnline(value) {
   online = value;
   if (!online) {
     opens.clear();
     file?.sync?.disconnected();
+    stopCursors();
   } else if (file && !file.blocked) {
     if (file.sync) {
       file.sync.reconnected(view.state);
@@ -161,6 +229,11 @@ export function setOnline(value) {
 }
 
 export function receive(message) {
+  if (message.type === "cursor") {
+    showCursor(message);
+    return;
+  }
+
   if (message.type === "doc") {
     if (answersOpen(message.item)) {
       load(message);
@@ -197,6 +270,11 @@ export function receive(message) {
     const transaction = file.sync.receive(view.state, message);
     if (transaction) {
       view.dispatch(transaction);
+    }
+
+    // The first answer on a new connection: the file is open again.
+    if (message.type === "updates" && !cursors) {
+      startCursors();
     }
   }
 
@@ -241,12 +319,19 @@ function load({ version, text }) {
           && transaction.newDoc.length > longest
           && transaction.newDoc.length > transaction.startState.doc.length ? [] : transaction)),
       EditorView.updateListener.of((update) => {
+        // Whoever goes on working is not pulled away any more.
+        if (update.transactions.some((one) => ["select", "input", "delete"].some((kind) => one.isUserEvent(kind)))) {
+          following = null;
+        }
+
         if (update.docChanged || update.transactions.length > 0) {
           sync.changed(update.state);
+          cursors?.changed(update.state);
           settle();
         }
       }),
       sync.extension(),
+      cursorExtension(),
     ],
   });
   if (view) {
@@ -257,6 +342,7 @@ function load({ version, text }) {
 
   file.sync = sync;
   element("code").hidden = false;
+  startCursors();
   settle();
 }
 
@@ -264,6 +350,7 @@ function load({ version, text }) {
 function block(reason) {
   file.blocked = reason;
   file.sync.disconnected();
+  stopCursors(); // a file that is opened again gets a new sender
   view.dispatch({ effects: readOnly.reconfigure(EditorState.readOnly.of(true)) });
   let text = "This change could not be saved. Your text is still here.";
   if (reason === "closed") {

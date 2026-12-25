@@ -75,6 +75,18 @@ public sealed class LiveDocs(Db db, ProjectStore store, TimeProvider clock)
         }
     }
 
+    /// <summary>Looks at the newest state inside the lock of the file, so no change passes meanwhile.</summary>
+    public void Look(string itemId, Action<DocState> look)
+    {
+        var doc = Find(itemId);
+        lock (doc.Gate)
+        {
+            CheckText(itemId);
+            Refresh(itemId, doc);
+            look(new DocState(doc.Version, doc.Text));
+        }
+    }
+
     public PushResult Push(string itemId, long version, IReadOnlyList<Update> updates)
     {
         try

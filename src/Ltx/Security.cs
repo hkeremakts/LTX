@@ -65,7 +65,12 @@ public static class Security
 
             await next(context);
         });
-        app.UseWebSockets();
+        // A connection that stops answering is dropped after at most 50 seconds.
+        app.UseWebSockets(new WebSocketOptions
+        {
+            KeepAliveInterval = TimeSpan.FromSeconds(20),
+            KeepAliveTimeout = TimeSpan.FromSeconds(30),
+        });
     }
 
     /// <summary>The security headers, and the answer to an error that nothing else handled.</summary>
