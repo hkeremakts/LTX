@@ -185,7 +185,8 @@ public sealed class Auth(Db db, Attempts attempts, IConfiguration config, TimePr
             using var transaction = connection.BeginTransaction(deferred: false);
 
             // Another change may have happened while the hashes were computed.
-            if (StoredPassword(connection) != stored || WasSignedOut(connection, HashToken(token)))
+            // A logout removes the session, another password change ends it.
+            if (StoredPassword(connection) != stored || !HasSession(connection, HashToken(token)))
             {
                 return Refused("wrong_password");
             }
@@ -262,6 +263,10 @@ public sealed class Auth(Db db, Attempts attempts, IConfiguration config, TimePr
 
     private static bool WasSignedOut(SqliteConnection connection, string hash) =>
         connection.Command("SELECT 1 FROM sessions WHERE hash = $hash AND ended_at IS NOT NULL", ("$hash", hash))
+            .Value() is not null;
+
+    private static bool HasSession(SqliteConnection connection, string hash) =>
+        connection.Command("SELECT 1 FROM sessions WHERE hash = $hash AND ended_at IS NULL", ("$hash", hash))
             .Value() is not null;
 
     /// <summary>The password in the form that is hashed, or null if it is not allowed.</summary>

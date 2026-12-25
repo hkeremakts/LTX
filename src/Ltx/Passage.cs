@@ -5,11 +5,18 @@ public sealed class PassageException(string message) : Exception(message);
 /// <summary>Finds the one passage of a text that an edit changes.</summary>
 public static class Passage
 {
+    private const int MostLines = 10;
+
     /// <summary>The edit of the only place of oldText, or a PassageException that says what to do.</summary>
     public static TextEdit Find(string text, string oldText, string newText, string file = "the file")
     {
         var passage = oldText.Replace("\r\n", "\n", StringComparison.Ordinal);
         var replacement = newText.Replace("\r\n", "\n", StringComparison.Ordinal);
+        if (replacement.AsSpan().IndexOfAny('\r', '\0') >= 0)
+        {
+            throw new PassageException("new_text contains a character that is not allowed.");
+        }
+
         if (passage.Length == 0 && text.Length > 0)
         {
             throw new PassageException("old_text is empty.");
@@ -50,13 +57,13 @@ public static class Passage
         var lines = new List<int>();
         var line = 1;
         var counted = 0;
-        foreach (var place in places)
+        foreach (var place in places.Take(MostLines))
         {
             line += text.AsSpan(counted, place - counted).Count('\n');
             counted = place;
             lines.Add(line);
         }
 
-        return string.Join(", ", lines);
+        return string.Join(", ", lines) + (places.Count > MostLines ? ", …" : "");
     }
 }

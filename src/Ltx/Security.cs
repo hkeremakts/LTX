@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
@@ -14,6 +15,7 @@ public static class Security
         + "font-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; "
         + "form-action 'self'; frame-ancestors 'none'";
 
+    private const int LongestSmallBody = 64 * 1024;
     private const string HealthAddress = "/api/health";
     private const string HealthSocketAddress = "/api/health/ws";
 
@@ -137,6 +139,20 @@ public static class Security
             ContentTypeProvider = types,
             OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
         });
+    }
+
+    /// <summary>
+    /// The JSON of a small body, or null if it has more than 64 KB. The bytes are counted while they are
+    /// read, because a body need not tell its length.
+    /// </summary>
+    internal static async Task<JsonDocument?> ReadSmallJson(HttpRequest request)
+    {
+        var buffer = new byte[LongestSmallBody + 1];
+        var length = await request.Body.ReadAtLeastAsync(
+            buffer, buffer.Length, throwOnEndOfStream: false, request.HttpContext.RequestAborted);
+        return length > LongestSmallBody
+            ? null
+            : JsonDocument.Parse(new MemoryStream(buffer, 0, length, writable: false));
     }
 
     /// <summary>Every error of the API has this form.</summary>

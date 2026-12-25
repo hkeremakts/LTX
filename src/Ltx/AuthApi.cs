@@ -100,8 +100,12 @@ public static class AuthApi
     {
         try
         {
-            using var document = await JsonDocument.ParseAsync(
-                request.Body, cancellationToken: request.HttpContext.RequestAborted);
+            using var document = await Security.ReadSmallJson(request);
+            if (document is null)
+            {
+                return null;
+            }
+
             var values = new string[names.Length];
             for (var i = 0; i < names.Length; i++)
             {

@@ -50,8 +50,11 @@ try
         }
 
         var hub = context.RequestServices.GetRequiredService<LiveHub>();
+        var auth = context.RequestServices.GetRequiredService<Auth>();
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
-        await hub.Handle(socket, context.Request.Query["project"].ToString(), context.RequestAborted);
+        await hub.Handle(
+            socket, context.Request.Query["project"].ToString(), context.RequestAborted,
+            () => auth.SessionIsValid(context.Request.Cookies[Auth.CookieName]));
     });
     app.Services.GetRequiredService<Startup>().Run();
     app.Run();

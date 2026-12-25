@@ -13,7 +13,9 @@ public static class BuildApi
 
     private static async Task<IResult> Build(string id, HttpContext context, Builder builder)
     {
-        if (await Name(context) is not string by)
+        // The same rule as for joining a project (LiveHub.Join).
+        var by = (await Name(context))?.Trim();
+        if (by is null || by.EnumerateRunes().Count() is 0 or > 40 || by.Any(char.IsControl))
         {
             return Security.Error("bad_request", StatusCodes.Status400BadRequest);
         }

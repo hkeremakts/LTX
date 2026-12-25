@@ -1,18 +1,21 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Ltx;
 
+/// <summary>StartedAt is null in results that were stored before it was there.</summary>
 public sealed record BuildResult(
-    bool Ok, long At, int Milliseconds, string By, IReadOnlyList<Problem> Problems, bool HasPdf, long? PdfAt = null);
+    bool Ok, long At, int Milliseconds, string By, IReadOnlyList<Problem> Problems, bool HasPdf, long? PdfAt = null,
+    long? StartedAt = null);
 
 /// <summary>Builds projects: one build per project, at most two on the server.</summary>
 /// <remarks>
 /// The other services are resolved when they are first used: the app makes this one while it starts,
 /// also when its data folder cannot be used yet.
 /// </remarks>
-public sealed class Builder
+public sealed partial class Builder
 {
     private const int MostOnServer = 2;
     private const int LongestWindowsPath = 259;
@@ -158,6 +161,7 @@ public sealed class Builder
 
         bool ok;
         IReadOnlyList<Problem> problems;
+        var startedAt = _clock.GetUtcNow().ToUnixTimeMilliseconds(); // before the texts are read
         try
         {
             (ok, problems) = await Compile(project);
@@ -179,7 +183,7 @@ public sealed class Builder
         var at = _clock.GetUtcNow().ToUnixTimeMilliseconds();
         var hasPdf = PdfFile(projectId) is not null;
         long? pdfAt = ok ? at : hasPdf ? Last(projectId)?.PdfAt : null;
-        var result = new BuildResult(ok, at, (int)watch.ElapsedMilliseconds, by, problems, hasPdf, pdfAt);
+        var result = new BuildResult(ok, at, (int)watch.ElapsedMilliseconds, by, problems, hasPdf, pdfAt, startedAt);
         Remember(projectId, result);
         hub.Broadcast(projectId, new { type = "build", state = "done", result });
         return result;
@@ -254,13 +258,81 @@ public sealed class Builder
 
             Fill(source, items, texts);
             var run = await _services.GetRequiredService<Tectonic>().Run(folder, main.Path, Limit, _stopping);
-            return Judge(project.Id, folder, main.Path, run);
+            var (ok, problems) = Judge(project.Id, folder, main.Path, run);
+            return (ok, PointAtT1(problems, items, texts));
         }
         finally
         {
             Delete(folder);
         }
     }
+
+    private static bool IsMissingLetters(Problem problem) =>
+        problem is { Level: "error", File: null }
+        && problem.Message.StartsWith(TectonicOutput.MissingLetters, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Letters are missing with the old encoding T1, so the entry about them names the line that loads it,
+    /// if the project has one.
+    /// </summary>
+    private static IReadOnlyList<Problem> PointAtT1(
+        IReadOnlyList<Problem> problems, List<Item> items, Dictionary<string, string> texts)
+    {
+        if (!problems.Any(IsMissingLetters))
+        {
+            return problems;
+        }
+
+        foreach (var item in items.Where(one => one.Kind == "text"))
+        {
+            if (LineThatLoadsT1(texts[item.Id]) is int line)
+            {
+                return problems
+                    .Select(one => IsMissingLetters(one)
+                        ? one with
+                        {
+                            File = item.Path,
+                            Line = line,
+                            Message = one.Message.Replace(
+                                TectonicOutput.ChooseFont,
+                                " Remove \\usepackage[T1]{fontenc}; it is not needed here.",
+                                StringComparison.Ordinal),
+                        }
+                        : one)
+                    .ToList();
+            }
+        }
+
+        return problems;
+    }
+
+    private static int? LineThatLoadsT1(string text)
+    {
+        var source = string.Join('\n', text.Split('\n').Select(WithoutComment));
+        var found = FontEncoding().Matches(source)
+            .FirstOrDefault(match => match.Groups["options"].Value.Split(',').Any(one => one.Trim() == "T1"));
+        return found is null ? null : 1 + source.AsSpan(0, found.Index).Count('\n');
+    }
+
+    // A % starts a comment unless an odd number of backslashes stands before it.
+    private static string WithoutComment(string line)
+    {
+        var backslashes = 0;
+        for (var at = 0; at < line.Length; at++)
+        {
+            if (line[at] == '%' && backslashes % 2 == 0)
+            {
+                return line[..at];
+            }
+
+            backslashes = line[at] == '\\' ? backslashes + 1 : 0;
+        }
+
+        return line;
+    }
+
+    [GeneratedRegex(@"\\(?:usepackage|RequirePackage)\s*\[(?<options>[^\]]*)\]\s*\{\s*fontenc\s*\}")]
+    private static partial Regex FontEncoding();
 
     private void Fill(string source, List<Item> items, Dictionary<string, string> texts)
     {
@@ -318,7 +390,7 @@ public sealed class Builder
             Publish(pdf.FullName, PdfPath(projectId));
             File.WriteAllText(Warm, "");
         }
-        else if (!problems.Any(one => one.Level == "error"))
+        else if (!problems.Any(one => one.Level == "error" && !IsMissingLetters(one)))
         {
             problems.Insert(0, Error(Silent));
         }

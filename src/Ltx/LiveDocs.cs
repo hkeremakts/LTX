@@ -87,7 +87,8 @@ public sealed class LiveDocs(Db db, ProjectStore store, TimeProvider clock)
         }
     }
 
-    public PushResult Push(string itemId, long version, IReadOnlyList<Update> updates)
+    /// <summary>A separate push gets its own entry in the history.</summary>
+    public PushResult Push(string itemId, long version, IReadOnlyList<Update> updates, bool separate = false)
     {
         try
         {
@@ -96,6 +97,11 @@ public sealed class LiveDocs(Db db, ProjectStore store, TimeProvider clock)
             {
                 CheckText(itemId);
                 var behind = Refresh(itemId, doc);
+                if (updates.Count is 0 or > MostUpdates)
+                {
+                    return PushResult.Rejected;
+                }
+
                 if (version < 0 || version > doc.Version)
                 {
                     return PushResult.Rejected;
@@ -104,11 +110,6 @@ public sealed class LiveDocs(Db db, ProjectStore store, TimeProvider clock)
                 if (behind || version < doc.Version)
                 {
                     return PushResult.Stale;
-                }
-
-                if (updates.Count is 0 or > MostUpdates)
-                {
-                    return PushResult.Rejected;
                 }
 
                 var text = doc.Text;
@@ -124,7 +125,8 @@ public sealed class LiveDocs(Db db, ProjectStore store, TimeProvider clock)
                     return PushResult.Rejected;
                 }
 
-                switch (Store(itemId, doc.Version, [.. updates], text, "person"))
+                // Only a revision of the source "person" is ever extended.
+                switch (Store(itemId, doc.Version, [.. updates], text, separate ? "undo" : "person"))
                 {
                     case Stored.Gone:
                         return PushResult.Closed;

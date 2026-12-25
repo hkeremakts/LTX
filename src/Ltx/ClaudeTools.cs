@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -47,6 +48,7 @@ public sealed class ClaudeTools(
     {
         try
         {
+            CheckArguments(request);
             return await next(request, cancel);
         }
         catch (McpException error) when (error is not McpProtocolException)
@@ -54,6 +56,48 @@ public sealed class ClaudeTools(
             return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = error.Message }] };
         }
     };
+
+    /// <summary>
+    /// Names a missing or wrong argument, as the schema of the tool says, before the tool is called.
+    /// The server would only say that something went wrong.
+    /// </summary>
+    private static void CheckArguments(RequestContext<CallToolRequestParams> request)
+    {
+        if (request.MatchedPrimitive is not McpServerTool tool)
+        {
+            return; // an unknown tool is an error of the protocol
+        }
+
+        var schema = tool.ProtocolTool.InputSchema;
+        var given = request.Params?.Arguments;
+        if (schema.TryGetProperty("required", out var required))
+        {
+            foreach (var name in required.EnumerateArray().Select(one => one.GetString()!))
+            {
+                if (given?.ContainsKey(name) != true)
+                {
+                    throw new McpException($"The argument {name} is missing.");
+                }
+            }
+        }
+
+        foreach (var property in schema.GetProperty("properties").EnumerateObject())
+        {
+            if (given is null || !given.TryGetValue(property.Name, out var value))
+            {
+                continue;
+            }
+
+            // The tools take only texts and whole numbers.
+            var fits = property.Value.GetProperty("type").GetString() == "string"
+                ? value.ValueKind == JsonValueKind.String
+                : value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _);
+            if (!fits)
+            {
+                throw new McpException($"The argument {property.Name} has the wrong type.");
+            }
+        }
+    }
 
     private string KeyName => (string)http.HttpContext!.Items[NameItem]!;
 
@@ -171,7 +215,7 @@ public sealed class ClaudeTools(
             foreach (var line in SplitLines(content))
             {
                 number++;
-                if (!line.Contains(text, StringComparison.OrdinalIgnoreCase))
+                if (!line.TrimEnd('\n').Contains(text, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -268,7 +312,8 @@ public sealed class ClaudeTools(
             return "This project has not been built yet. Call build_pdf.";
         }
 
-        var changed = store.ChangedSince(projectId, last.At)
+        // A change made while the build ran may not be in it.
+        var changed = store.ChangedSince(projectId, last.StartedAt ?? last.At)
             ? "Files changed since, so build again."
             : "No files changed since.";
         var age = Age(clock.GetUtcNow() - DateTimeOffset.FromUnixTimeMilliseconds(last.At));
@@ -284,7 +329,7 @@ public sealed class ClaudeTools(
         }
 
         lines.AddRange(result.Problems
-            .Where(one => result.Ok != (one.Level == "error"))
+            .Where(one => result.Ok || one.Level == "error") // a good build can have errors too
             .Select(one => one switch
             {
                 { File: null } => one.Message,

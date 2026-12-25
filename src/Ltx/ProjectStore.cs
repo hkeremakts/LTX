@@ -28,6 +28,8 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
 
     internal const int LongestText = 2_000_000;
     private const int MostItems = 2000;
+    private const int LongestName = 100; // as in ItemPath
+    private const int LongestPath = 200;
 
     private const string MainTex = """
         \documentclass{article}
@@ -128,7 +130,7 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
             var free = name;
             for (var number = 1; ProjectNameTaken(connection, free, id); number++)
             {
-                free = ItemPath.CleanName(name + Suffix(number));
+                free = ItemPath.CleanName(Shortened(name, Suffix(number), "", LongestName));
             }
 
             Execute(
@@ -294,10 +296,13 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
             // The suffix goes before the ending of a file; a dot at the start is not an ending.
             var dot = top.Kind == "folder" ? -1 : name.LastIndexOf('.');
             var cut = dot > 0 ? dot : name.Length;
+            // The new name must leave room for the path of everything inside a folder.
+            var inside = group.Max(one => one.Path.Length) - top.Path.Length;
+            var room = Math.Min(LongestName, LongestPath - parent.Length - inside);
             var target = parent + name;
             for (var number = 1; living.ContainsKey(ItemPath.Key(target)); number++)
             {
-                target = ItemPath.Clean(parent + name[..cut] + Suffix(number) + name[cut..]);
+                target = ItemPath.Clean(parent + Shortened(name[..cut], Suffix(number), name[cut..], room));
             }
 
             var changes = group
@@ -632,6 +637,21 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
         key.StartsWith(folderKey + "/", StringComparison.Ordinal);
 
     private static string Suffix(int number) => number == 1 ? " (restored)" : $" (restored {number})";
+
+    /// <summary>
+    /// stem + suffix + ending, with the stem cut as much as needed to have at most room characters.
+    /// Never cuts a surrogate pair in two.
+    /// </summary>
+    private static string Shortened(string stem, string suffix, string ending, int room)
+    {
+        var length = Math.Clamp(room - suffix.Length - ending.Length, 0, stem.Length);
+        if (length > 0 && length < stem.Length && char.IsHighSurrogate(stem[length - 1]))
+        {
+            length--;
+        }
+
+        return stem[..length] + suffix + ending;
+    }
 
     private static string NewId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
 

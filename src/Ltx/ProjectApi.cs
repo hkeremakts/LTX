@@ -94,8 +94,12 @@ public static class ProjectApi
         var values = new string[names.Length];
         try
         {
-            using var document = await JsonDocument.ParseAsync(
-                request.Body, cancellationToken: request.HttpContext.RequestAborted);
+            using var document = await Security.ReadSmallJson(request);
+            if (document is null)
+            {
+                return BadRequest();
+            }
+
             for (var i = 0; i < names.Length; i++)
             {
                 if (document.RootElement.ValueKind != JsonValueKind.Object

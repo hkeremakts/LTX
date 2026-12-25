@@ -20,6 +20,9 @@ public sealed class LiveHub
     // Time for the last messages and the closing; after it the connection is cut.
     private static readonly TimeSpan ClosingTime = TimeSpan.FromSeconds(3);
 
+    // A browser pings every 20 seconds, so one that is silent for this long is gone.
+    private static readonly TimeSpan SilenceLimit = TimeSpan.FromSeconds(60);
+
     // How long Claude is listed after its last call.
     private static readonly TimeSpan ClaudeStays = TimeSpan.FromSeconds(60);
 
@@ -51,13 +54,18 @@ public sealed class LiveHub
         life.ApplicationStopping.Register(() => CloseAll(WebSocketCloseStatus.EndpointUnavailable));
     }
 
-    public async Task Handle(WebSocket socket, string projectId, CancellationToken stop)
+    /// <summary>signedIn says whether the session of the browser is still valid.</summary>
+    public async Task Handle(
+        WebSocket socket, string projectId, CancellationToken stop, Func<bool>? signedIn = null)
     {
         using var connection = new Connection(socket, projectId);
         lock (_gate)
         {
             _connections.Add(connection);
         }
+
+        connection.Silence = _clock.CreateTimer(
+            _ => connection.Close(WebSocketCloseStatus.NormalClosure), null, SilenceLimit, Timeout.InfiniteTimeSpan);
 
         using var registration = stop.Register(connection.Abort);
         var sending = connection.SendQueued();
@@ -66,6 +74,12 @@ public sealed class LiveHub
             if (_life.ApplicationStopping.IsCancellationRequested)
             {
                 connection.Close(WebSocketCloseStatus.EndpointUnavailable);
+            }
+
+            // Everybody may have been signed out before the connection was registered here.
+            if (signedIn?.Invoke() == false)
+            {
+                connection.Close(WebSocketCloseStatus.PolicyViolation);
             }
 
             await ReceiveMessages(connection);
@@ -454,6 +468,7 @@ public sealed class LiveHub
                 return;
             }
 
+            connection.Silence?.Change(SilenceLimit, Timeout.InfiniteTimeSpan);
             if (connection.Closing)
             {
                 continue;
@@ -737,6 +752,17 @@ public sealed class LiveHub
             return false;
         }
 
+        var separate = false;
+        if (Field(message, "separate", out var flag))
+        {
+            if (flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                return false;
+            }
+
+            separate = flag.ValueKind == JsonValueKind.True;
+        }
+
         var updates = new List<Update>();
         foreach (var one in list.EnumerateArray())
         {
@@ -751,7 +777,7 @@ public sealed class LiveHub
         }
 
         var result = IsOwnText(connection.ProjectId, itemId)
-            ? _docs.Push(itemId, version, updates)
+            ? _docs.Push(itemId, version, updates, separate)
             : PushResult.Closed;
         switch (result)
         {
@@ -847,6 +873,9 @@ public sealed class LiveHub
 
         public int Color { get; set; }
 
+        /// <summary>Closes the connection when nothing has arrived for too long.</summary>
+        public ITimer? Silence { get; set; }
+
         public bool Closing => _closing;
 
         public CancellationToken Stop => _stop.Token;
@@ -917,6 +946,7 @@ public sealed class LiveHub
 
         public void Dispose()
         {
+            Silence?.Dispose();
             lock (_sync)
             {
                 _disposed = true;

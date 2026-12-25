@@ -3,6 +3,7 @@ import {
   EditorState, EditorView, getSyncedVersion, lineNumbers, sendableUpdates, unifiedMergeView,
 } from "../lib/codemirror.js";
 import { get } from "./api.js";
+import { ownStep } from "./sync.js";
 import { replaceChange, textsOf, undoChange } from "./undo.js";
 
 const element = (id) => document.getElementById(id);
@@ -177,10 +178,10 @@ function target(id) {
   return item === id && file?.id === id && !file.blocked ? file : null;
 }
 
-// An ordinary change of the editor, so it is sent like typing.
+// A change of the editor like typing, but marked so that it gets its own entry in the history.
 function dispatch(view, changes) {
   const before = view.state.doc;
-  view.dispatch({ changes });
+  view.dispatch({ changes, userEvent: ownStep });
   note(view.state.doc === before ? "The text would become too long." : "");
 }
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Ltx;
@@ -12,6 +13,13 @@ public static partial class TectonicOutput
     private const int MostOfALevel = 20;
     private const int LongestMessage = 300;
     private const int LongestLogText = 80;
+    private const int MostLetters = 20;
+
+    /// <summary>How the entry about missing letters begins.</summary>
+    internal const string MissingLetters = "These letters are missing in the PDF: ";
+
+    /// <summary>How that entry ends if nothing better is known.</summary>
+    internal const string ChooseFont = " Choose a font that has them.";
 
     // Lines of Tectonic itself that say nothing about the document.
     private static readonly HashSet<string> Dropped = new(StringComparer.Ordinal)
@@ -21,10 +29,27 @@ public static partial class TectonicOutput
         "the XeTeX engine had an unrecoverable error",
     };
 
+    // Warnings that begin like this only sum up others, or need nothing from the author.
+    private static readonly string[] GeneralWarnings =
+    [
+        "warnings were issued by the TeX engine",
+        "errors were issued by the TeX engine",
+        "TeX rerun seems needed",
+    ];
+
+    // The advice that follows a letter that cannot be represented.
+    private static readonly string[] FontHints =
+    [
+        "you may need to load the `fontspec` package",
+        "choose a different font that covers",
+    ];
+
     public static IReadOnlyList<Problem> Parse(string output, string? log)
     {
         var errors = new List<Problem>();
         var warnings = new List<Problem>();
+        var named = new SortedSet<Rune>(); // letters of "could not represent character"
+        var coded = new SortedSet<Rune>(); // letters of "Missing character"
         foreach (var raw in output.Split('\n'))
         {
             var match = Reported().Match(raw.TrimEnd('\r'));
@@ -52,6 +77,15 @@ public static partial class TectonicOutput
                 continue;
             }
 
+            if (level == "warning")
+            {
+                if (message.Length == 0 || BeginsWithOne(message, GeneralWarnings) || BeginsWithOne(message, FontHints)
+                    || Collect(NotRepresented(), message, named) || Collect(MissingCharacter(), message, coded))
+                {
+                    continue;
+                }
+            }
+
             var problem = new Problem(level, file, line, Cut(WithoutServerPaths(message), LongestMessage));
             var list = level == "error" ? errors : warnings;
             if (list.Count < MostOfALevel && !list.Contains(problem))
@@ -69,7 +103,35 @@ public static partial class TectonicOutput
             }
         }
 
-        return [.. errors.Distinct(), .. warnings];
+        var letters = named.Count > 0 ? named : coded;
+        Problem[] missing = letters.Count > 0 ? [Missing(letters)] : [];
+        return [.. errors.Distinct(), .. missing, .. warnings];
+    }
+
+    private static bool BeginsWithOne(string message, string[] beginnings) =>
+        beginnings.Any(one => message.StartsWith(one, StringComparison.Ordinal));
+
+    /// <summary>True if the line names a letter by its code; the letter is then noted.</summary>
+    private static bool Collect(Regex line, string message, SortedSet<Rune> letters)
+    {
+        var match = line.Match(message);
+        if (!match.Success
+            || !int.TryParse(
+                match.Groups["code"].Value, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var code)
+            || !Rune.IsValid(code))
+        {
+            return false;
+        }
+
+        letters.Add(new Rune(code));
+        return true;
+    }
+
+    private static Problem Missing(SortedSet<Rune> letters)
+    {
+        var list = string.Join(' ', letters.Take(MostLetters));
+        var more = letters.Count > MostLetters ? " …" : "";
+        return new Problem("error", null, null, $"{MissingLetters}{list}{more}.{ChooseFont}");
     }
 
     /// <summary>What the log shows after "l.&lt;line&gt;", otherwise nothing.</summary>
@@ -109,6 +171,12 @@ public static partial class TectonicOutput
 
     [GeneratedRegex(@"^(?<file>.+?):(?<line>\d+): (?<text>.*)$")]
     private static partial Regex Place();
+
+    [GeneratedRegex("""^could not represent character ".+?" \(0x(?<code>[0-9A-Fa-f]+)\)""")]
+    private static partial Regex NotRepresented();
+
+    [GeneratedRegex("""^Missing character: .*\("(?<code>[0-9A-Fa-f]+)\)""")]
+    private static partial Regex MissingCharacter();
 
     // A drive, a share or a root folder. Folder names may have spaces, the last part ends at one.
     // A share is \\server\share; a lone "\\" is the line break of LaTeX.

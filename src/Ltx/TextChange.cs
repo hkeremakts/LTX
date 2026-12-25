@@ -39,22 +39,29 @@ public static class TextChange
                     throw Refused();
                 }
 
-                var removed = Count(part[0], text, position);
-                if (SplitsPair(text, position) || SplitsPair(text, position + removed))
+                // Walked once: to get an element by its index walks over all before it.
+                var index = 0;
+                foreach (var element in part.EnumerateArray())
                 {
-                    throw Refused();
-                }
+                    if (index++ == 0)
+                    {
+                        var removed = Count(element, text, position);
+                        if (SplitsPair(text, position) || SplitsPair(text, position + removed))
+                        {
+                            throw Refused();
+                        }
 
-                position += removed;
-                for (var i = 1; i < part.GetArrayLength(); i++)
-                {
-                    var line = part[i].ValueKind == JsonValueKind.String ? part[i].GetString()! : throw Refused();
+                        position += removed;
+                        continue;
+                    }
+
+                    var line = element.ValueKind == JsonValueKind.String ? element.GetString()! : throw Refused();
                     if (line.AsSpan().IndexOfAny('\n', '\r', '\0') >= 0)
                     {
                         throw Refused();
                     }
 
-                    if (i > 1)
+                    if (index > 2)
                     {
                         Append(result, "\n");
                     }

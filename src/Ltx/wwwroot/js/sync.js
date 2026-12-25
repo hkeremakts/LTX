@@ -1,6 +1,8 @@
 // Keeps one open file in step with the server. No DOM and no network.
 import { ChangeSet, collab, getSyncedVersion, receiveUpdates, sendableUpdates } from "../lib/codemirror.js";
 
+export const ownStep = "ltx.step"; // userEvent of a change that gets its own history entry
+
 const wait = 100;
 const most = 500; // updates of one push
 const longestMessage = 4 * 1024 * 1024; // bytes of UTF-8; the server closes above this
@@ -131,7 +133,15 @@ export class FileSync {
     this.#stopTimer();
     const message = { type: "push", item: this.#item, version: getSyncedVersion(this.#state), updates: [] };
     let size = bytes(message);
-    for (const update of sendableUpdates(this.#state).slice(0, most)) {
+    // A change of its own goes alone; what stands before it goes first.
+    const waiting = sendableUpdates(this.#state);
+    const own = waiting.findIndex((update) => update.origin.isUserEvent(ownStep));
+    if (own === 0) {
+      message.separate = true;
+      size = bytes(message);
+    }
+
+    for (const update of waiting.slice(0, own === 0 ? 1 : own < 0 ? most : Math.min(own, most))) {
       const one = { clientId: update.clientID, changes: update.changes.toJSON() };
       size += bytes(one) + 1; // and its comma
       if (size > longestMessage) {

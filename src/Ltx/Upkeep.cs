@@ -243,6 +243,11 @@ public sealed class Upkeep : BackgroundService
             }
 
             Check(temporary);
+            using (var written = new FileStream(temporary, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+            {
+                written.Flush(true); // on the disk before it takes the place of an older backup
+            }
+
             File.Move(temporary, target, overwrite: true);
         }
         finally
