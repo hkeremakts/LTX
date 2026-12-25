@@ -51,6 +51,8 @@ public sealed class ProjectStoreTests : IDisposable
 
     private string NewProject(string name = "Paper") => _store.CreateProject(name).Id;
 
+    private string ReadText(string itemId) => new LiveDocs(_db, _store, _clock).Read(itemId).Text;
+
     /// <summary>The paths of a project without the two files every new project has.</summary>
     private IEnumerable<string> Paths(string projectId) =>
         _store.Items(projectId).Select(item => item.Path).Where(path => path is not ("main.tex" or "CLAUDE.md"));
@@ -112,8 +114,8 @@ public sealed class ProjectStoreTests : IDisposable
         Assert.Equal(main.Id, project.MainFileId);
         Assert.Equal("text", main.Kind);
         Assert.Equal(project.Id, main.ProjectId);
-        Assert.Equal(MainTex, _store.ReadText(main.Id).TrimEnd('\n'));
-        Assert.Equal(ClaudeMd, _store.ReadText(rules.Id).TrimEnd('\n'));
+        Assert.Equal(MainTex, ReadText(main.Id).TrimEnd('\n'));
+        Assert.Equal(ClaudeMd, ReadText(rules.Id).TrimEnd('\n'));
     }
 
     [Theory]
@@ -215,7 +217,7 @@ public sealed class ProjectStoreTests : IDisposable
         Fails("not_found", NotFound, () => _store.Items(id));
         Fails("not_found", NotFound, () => _store.Deleted(id));
         Fails("not_found", NotFound, () => _store.Get(main.Id));
-        Fails("not_found", NotFound, () => _store.ReadText(main.Id));
+        Fails("not_found", NotFound, () => ReadText(main.Id));
         Fails("not_found", NotFound, () => _store.CreateText(id, "a.txt", ""));
         Fails("not_found", NotFound, () => _store.CreateFolder(id, "d"));
         Fails("not_found", NotFound, () => _store.Move(main.Id, "b.tex"));
@@ -239,7 +241,7 @@ public sealed class ProjectStoreTests : IDisposable
         Fails("not_found", NotFound, () => _store.Move(Unknown, "a"));
         Fails("not_found", NotFound, () => _store.Delete(Unknown));
         Fails("not_found", NotFound, () => _store.Restore(Unknown));
-        Fails("not_found", NotFound, () => _store.ReadText(Unknown));
+        Fails("not_found", NotFound, () => ReadText(Unknown));
     }
 
     [Fact]
@@ -267,7 +269,7 @@ public sealed class ProjectStoreTests : IDisposable
         Assert.Equal(new Item(item.Id, id, "notes.tex", "text", 6), item);
         Assert.Equal(item, _store.Get(item.Id));
         Assert.Equal(item, _store.Find(id, "NOTES.TEX"));
-        Assert.Equal("hello\n", _store.ReadText(item.Id));
+        Assert.Equal("hello\n", ReadText(item.Id));
     }
 
     [Fact]
@@ -300,7 +302,7 @@ public sealed class ProjectStoreTests : IDisposable
 
         var item = _store.CreateText(id, "a.txt", "a\r\nb\rc\nd\r\n");
 
-        Assert.Equal("a\nb\nc\nd\n", _store.ReadText(item.Id));
+        Assert.Equal("a\nb\nc\nd\n", ReadText(item.Id));
     }
 
     [Fact]
@@ -446,7 +448,7 @@ public sealed class ProjectStoreTests : IDisposable
         var moved = _store.Move(item.Id, "x/y/b.txt");
 
         Assert.Equal(item with { Path = "x/y/b.txt" }, moved);
-        Assert.Equal("abc", _store.ReadText(item.Id));
+        Assert.Equal("abc", ReadText(item.Id));
         Assert.Equal(["x", "x/y", "x/y/b.txt"], Paths(id));
     }
 
@@ -501,7 +503,7 @@ public sealed class ProjectStoreTests : IDisposable
         Fails("taken", Taken, () => _store.Move(item.Id, "b.txt/c.txt"));
 
         Assert.Equal("a.txt", _store.Get(item.Id).Path);
-        Assert.Equal("b", _store.ReadText(other.Id));
+        Assert.Equal("b", ReadText(other.Id));
     }
 
     [Fact]
@@ -544,7 +546,7 @@ public sealed class ProjectStoreTests : IDisposable
         Assert.Empty(Paths(id));
         Assert.Null(_store.Find(id, "a/b/c.tex"));
         Fails("not_found", NotFound, () => _store.Get(file.Id));
-        Fails("not_found", NotFound, () => _store.ReadText(file.Id));
+        Fails("not_found", NotFound, () => ReadText(file.Id));
         Assert.Equal(
             new DeletedItem(folder.Id, "a", "folder", _clock.GetUtcNow().ToUnixTimeMilliseconds()),
             Assert.Single(_store.Deleted(id)));
@@ -579,7 +581,7 @@ public sealed class ProjectStoreTests : IDisposable
 
         Assert.Equal("a", restored.Path);
         Assert.Equal(["a", "a/keep.tex"], Paths(id));
-        Assert.Equal("k", _store.ReadText(At(id, "a/keep.tex").Id));
+        Assert.Equal("k", ReadText(At(id, "a/keep.tex").Id));
         Assert.Equal("a/earlier.tex", Assert.Single(_store.Deleted(id)).Path);
     }
 
@@ -755,7 +757,7 @@ public sealed class ProjectStoreTests : IDisposable
         var id = NewProject();
         var folder = _store.CreateFolder(id, "d");
 
-        Fails("bad_request", BadRequest, () => _store.ReadText(folder.Id));
+        Fails("bad_request", BadRequest, () => ReadText(folder.Id));
     }
 
     [Fact]
@@ -825,6 +827,7 @@ public sealed class ProjectStoreTests : IDisposable
 
         Assert.Equal("Paper", after.GetProject(id).Name);
         Assert.Equal(item, after.Get(item.Id));
-        Assert.Equal("abc", after.ReadText(item.Id));
+        var docs = new LiveDocs(new Db(new AppPaths(_folder, "fixed", "dev")), after, _clock);
+        Assert.Equal("abc", docs.Read(item.Id).Text);
     }
 }

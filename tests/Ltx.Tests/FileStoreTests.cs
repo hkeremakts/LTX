@@ -28,6 +28,8 @@ public sealed class FileStoreTests : IDisposable
 
     private static byte[] Utf8(string text) => Encoding.UTF8.GetBytes(text);
 
+    private string ReadText(string itemId) => new LiveDocs(_db, _store, new FakeTimeProvider()).Read(itemId).Text;
+
     private static void Fails(string code, string message, Action action)
     {
         var error = Assert.Throws<StoreException>(action);
@@ -104,7 +106,7 @@ public sealed class FileStoreTests : IDisposable
 
         Assert.Equal("text", item.Kind);
         Assert.Equal(5, item.Size);
-        Assert.Equal("ğ\nb\n", _store.ReadText(item.Id));
+        Assert.Equal("ğ\nb\n", ReadText(item.Id));
     }
 
     [Fact]
@@ -113,7 +115,7 @@ public sealed class FileStoreTests : IDisposable
         var item = Upload("a.tex", []);
 
         Assert.Equal("text", item.Kind);
-        Assert.Equal("", _store.ReadText(item.Id));
+        Assert.Equal("", ReadText(item.Id));
     }
 
     [Fact]
