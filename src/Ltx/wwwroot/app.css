@@ -110,6 +110,37 @@ dialog h2 { margin: 0; font-size: 18px; }
 
 .plain { padding: 0 16px; }
 
+.projects { max-width: 640px; margin: 0 auto; padding: 0 16px 16px; }
+#files { padding: 0 8px 8px; }
+#files h2 { margin: 0 0 8px; font-size: 16px; overflow-wrap: anywhere; }
+.buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.rows, .tree, .tree ul { list-style: none; margin: 0; padding: 0; }
+.rows { margin: 12px 0; }
+.rows li, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px 0; }
+.rows .name, .row .name { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.tree { margin-top: 8px; }
+.tree ul { padding-left: 14px; }
+.row .name { background: none; border-color: transparent; padding: 2px 6px; }
+.row .name[aria-current="true"] { border-color: var(--accent); color: var(--accent); }
+.row summary { list-style: none; padding: 0 8px; }
+.row details[open] { flex-basis: 100%; text-align: right; }
+.row details .menu-items { position: static; margin-top: 4px; }
+
+#editor { padding: 0 8px 8px; }
+#editor textarea {
+  display: block;
+  width: 100%;
+  height: calc(100% - 56px);
+  resize: none;
+  padding: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+#file-title { overflow-wrap: anywhere; }
+
 @media (max-width: 899px) {
   .panes { display: flex; }
   #frame { grid-template-columns: minmax(0, 1fr); }

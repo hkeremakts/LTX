@@ -14,11 +14,13 @@ try
     builder.Services.AddSingleton<ILoggerProvider>(sp => sp.GetRequiredService<RecentErrors>());
     builder.Services.AddSingleton<Attempts>();
     builder.Services.AddSingleton<Auth>();
+    builder.Services.AddSingleton<ProjectStore>();
 
     var app = builder.Build();
     app.Lifetime.ApplicationStarted.Register(() => started = true);
     Security.Use(app);
     AuthApi.Map(app);
+    ProjectApi.Map(app);
     app.Services.GetRequiredService<Startup>().Run();
     app.Run();
 }

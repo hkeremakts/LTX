@@ -11,6 +11,17 @@ public sealed class Db(AppPaths paths)
         CREATE TABLE sessions(hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL, used_at INTEGER NOT NULL, ended_at INTEGER);
         CREATE TABLE attempts(id INTEGER PRIMARY KEY, key TEXT NOT NULL, in_total INTEGER NOT NULL, at INTEGER NOT NULL);
         """,
+        """
+        CREATE TABLE projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL, main_file_id TEXT,
+          created_at INTEGER NOT NULL, deleted_at INTEGER);
+        CREATE UNIQUE INDEX projects_name ON projects(name_key) WHERE deleted_at IS NULL;
+        CREATE TABLE items(id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), path TEXT NOT NULL,
+          path_key TEXT NOT NULL, kind TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL,
+          deleted_at INTEGER, deleted_with TEXT);
+        CREATE UNIQUE INDEX items_path ON items(project_id, path_key) WHERE deleted_at IS NULL;
+        CREATE TABLE snapshots(item_id TEXT NOT NULL REFERENCES items(id), version INTEGER NOT NULL, text TEXT NOT NULL,
+          PRIMARY KEY(item_id, version));
+        """,
     ];
 
     private readonly Lock _gate = new();

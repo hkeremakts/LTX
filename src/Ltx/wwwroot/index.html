@@ -52,16 +52,63 @@
         </div>
       </details>
     </header>
-    <main id="frame" data-pane="editor">
-      <section id="files" aria-label="Files"></section>
+    <main id="projects" class="projects" hidden>
+      <div id="no-projects" hidden>
+        <h1>No projects yet</h1>
+        <p>A project holds the files of one document. Create the first one.</p>
+      </div>
+      <h1 id="projects-title" hidden>Projects</h1>
+      <ul id="project-list" class="rows"></ul>
+      <div class="buttons">
+        <button type="button" id="new-project">New project</button>
+        <button type="button" id="deleted-projects" hidden>Deleted projects</button>
+      </div>
+    </main>
+    <main id="frame" data-pane="editor" hidden>
+      <section id="files" aria-label="Files">
+        <p><a href="#/">All projects</a></p>
+        <h2 id="project-name"></h2>
+        <div class="buttons">
+          <button type="button" id="new-file">New file</button>
+          <button type="button" id="new-folder">New folder</button>
+          <button type="button" id="deleted-files">Deleted files</button>
+        </div>
+        <ul id="tree" class="tree"></ul>
+      </section>
       <div class="border" data-border="files" role="separator" aria-orientation="vertical"
            aria-label="Width of the file column" tabindex="0"></div>
-      <section id="editor" aria-label="Editor"></section>
+      <section id="editor" aria-label="Editor">
+        <p id="file-title">Choose a file in the column Files.</p>
+        <textarea id="viewer" readonly spellcheck="false" aria-labelledby="file-title" hidden></textarea>
+      </section>
       <div class="border" data-border="pdf" role="separator" aria-orientation="vertical"
            aria-label="Width of the PDF column" tabindex="0"></div>
       <section id="pdf" aria-label="PDF"></section>
     </main>
   </div>
+
+  <dialog id="ask-dialog" aria-labelledby="ask-title">
+    <form id="ask-form">
+      <h2 id="ask-title"></h2>
+      <p id="ask-text"></p>
+      <label id="ask-label" for="ask-input"></label>
+      <input id="ask-input" type="text" autocomplete="off" spellcheck="false">
+      <p id="ask-error" class="error" role="alert"></p>
+      <div class="actions">
+        <button type="button" id="ask-cancel">Cancel</button>
+        <button type="submit" id="ask-action">OK</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="deleted-dialog" aria-labelledby="deleted-title">
+    <h2 id="deleted-title"></h2>
+    <ul id="deleted-list" class="rows"></ul>
+    <p id="deleted-error" class="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="deleted-close">Close</button>
+    </div>
+  </dialog>
 
   <dialog id="password-dialog" aria-labelledby="password-title">
     <form id="password-form">

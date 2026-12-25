@@ -2,6 +2,7 @@
 import { get, post } from "./api.js";
 import { hideLogin, initLogin, showLogin } from "./login.js";
 import { initPasswordDialog, openPasswordDialog } from "./password.js";
+import { initProjects, showRoute } from "./projects.js";
 
 const element = (id) => document.getElementById(id);
 const frame = element("frame");
@@ -21,9 +22,13 @@ async function start() {
   if (session.loggedIn) {
     hideLogin();
     element("app").hidden = false;
+    await showRoute();
   } else {
     element("app").hidden = true;
-    element("password-dialog").close();
+    for (const dialog of document.querySelectorAll("dialog[open]")) {
+      dialog.close();
+    }
+
     element("login-error").textContent = "";
     showLogin(session.password);
   }
@@ -112,5 +117,6 @@ initPasswordDialog(() => {
 initMenu();
 initPanes();
 initBorders();
+initProjects();
 window.addEventListener("ltx:login", start);
 start();
