@@ -133,6 +133,22 @@ public sealed class LiveHub
             return;
         }
 
+        // Deleted in the meantime: the tree may have been sent before Claude was listed with the file.
+        if (!IsOwnText(projectId, item))
+        {
+            lock (_gate)
+            {
+                if (_claudes.GetValueOrDefault((projectId, name)) == claude && claude.Item == item)
+                {
+                    claude.Item = null;
+                    claude.Cursor = null;
+                    SendPeople(projectId);
+                }
+            }
+
+            return;
+        }
+
         var cursor = new CursorPlace(item, version, position, position);
         LookAt(item, state =>
         {
@@ -729,7 +745,16 @@ public sealed class LiveHub
                 SendRejected(connection, itemId);
                 break;
             case PushResult.Closed:
+                lock (_gate)
+                {
+                    if (connection.Item == itemId)
+                    {
+                        connection.Item = null;
+                    }
+                }
+
                 SendClosed(connection, itemId);
+                Publish(connection);
                 break;
         }
 

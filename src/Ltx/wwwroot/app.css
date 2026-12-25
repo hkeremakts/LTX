@@ -141,6 +141,8 @@ dialog h2 { margin: 0; font-size: 18px; }
 .rows .name, .row .name { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .tree { margin-top: 8px; }
 .tree ul { padding-left: 14px; }
+/* A file name keeps some width; marks that do not fit beside it go to their own line. */
+.tree .row .name { min-width: min(8ch, 100%); }
 .row .name { background: none; border-color: transparent; padding: 2px 6px; }
 .row .name[aria-current="true"] { border-color: var(--accent); color: var(--accent); }
 .row summary { list-style: none; padding: 0 8px; }
