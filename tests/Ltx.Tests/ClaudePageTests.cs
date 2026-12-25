@@ -48,10 +48,10 @@ public sealed class ClaudePageTests
     [InlineData("Connectors")]
     [InlineData("Add custom connector")]
     [InlineData("No sign-in")]
-    [InlineData("Request headers")]
-    [InlineData("Advanced")]
+    [InlineData("Plugins")]
+    [InlineData("Continue")]
     [InlineData("Add extra header")]
-    [InlineData("authorization")]
+    [InlineData("Add anyway")]
     [InlineData("required")]
     [InlineData(
         "On a Team or Enterprise plan only an Owner can add a connector, and everyone then shares its key and its "

@@ -221,22 +221,24 @@
 
       <h3>Claude desktop app</h3>
       <ol>
-        <li>In Claude, open the settings, then Connectors. Select "Add", then "Add custom connector".</li>
+        <li>In Claude, open "Plugins", then "Connectors". Click "Add", then "Add custom connector".</li>
         <li>
-          Enter the name <code>LTX</code> and the address.
-          <span class="copy-row">
-            Name <code id="claude-connector">LTX</code>
-            <button type="button" data-copy="claude-connector">Copy</button>
-          </span>
+          Paste the address into "Server URL" and click "Continue".
           <span class="copy-row">
             Address <code id="claude-url"></code>
             <button type="button" data-copy="claude-url">Copy</button>
           </span>
         </li>
         <li>
-          For the sign-in choose "No sign-in" if the dialog asks. Open "Request headers" (it can be under
-          "Advanced", or be called "Add extra header"). Choose the header <code>authorization</code>, paste the
-          value and mark it as required.
+          Enter the name and leave the sign-in method on "No sign-in". The warning that the server asked for
+          credentials is normal: the key comes in the next step.
+          <span class="copy-row">
+            Name <code id="claude-connector">LTX</code>
+            <button type="button" data-copy="claude-connector">Copy</button>
+          </span>
+        </li>
+        <li>
+          Click "Add extra header" and paste both. If you are asked, mark the header as required.
           <span class="copy-row">
             Header <code id="claude-header"></code>
             <button type="button" data-copy="claude-header">Copy</button>
@@ -246,7 +248,7 @@
             <button type="button" data-copy="claude-value">Copy</button>
           </span>
         </li>
-        <li>Click "Add".</li>
+        <li>Click "Add anyway".</li>
       </ol>
       <p class="warning">On a Team or Enterprise plan only an Owner can add a connector, and everyone then shares
         its key and its name. Claude Code works with a key of your own on every plan.</p>
