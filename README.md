@@ -37,6 +37,12 @@ not work with it:
 - fonts installed on the computer: upload the font files to the project,
 - biblatex with `biber`: use `backend=bibtex`.
 
+## Start from a ZIP file
+
+**New project from ZIP** in the list of projects makes a project from a ZIP file, for example one downloaded from
+Overleaf. The ZIP can have at most 50 MB, its content at most 100 MB and 2,000 files and folders, and a file over
+20 MB is left out.
+
 ## Connect Claude
 
 Claude can read, search and edit the files of a project, create files, build the PDF and read the errors.

@@ -60,12 +60,14 @@
     <main id="projects" class="projects" hidden>
       <div id="no-projects" hidden>
         <h1>No projects yet</h1>
-        <p>A project holds the files of one document. Create the first one.</p>
+        <p>A project holds the files of one document. Create the first one, or start from a ZIP file.</p>
       </div>
       <h1 id="projects-title" hidden>Projects</h1>
       <ul id="project-list" class="rows"></ul>
       <div class="buttons">
         <button type="button" id="new-project">New project</button>
+        <button type="button" id="zip-project">New project from ZIP</button>
+        <input id="zip-input" type="file" accept=".zip" hidden>
         <button type="button" id="deleted-projects" hidden>Deleted projects</button>
       </div>
     </main>
@@ -158,6 +160,14 @@
         <button type="submit" id="ask-action">OK</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="zip-dialog" aria-labelledby="zip-title">
+    <h2 id="zip-title">The project was created</h2>
+    <ul id="zip-notes" class="rows"></ul>
+    <div class="actions">
+      <button type="button" id="zip-open">Open project</button>
+    </div>
   </dialog>
 
   <dialog id="deleted-dialog" aria-labelledby="deleted-title">

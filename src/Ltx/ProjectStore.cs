@@ -87,6 +87,60 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
         });
     }
 
+    /// <summary>Throws if no new project can have this name.</summary>
+    internal void CheckNewProjectName(string name)
+    {
+        var clean = ItemPath.CleanName(name);
+        Read(connection =>
+        {
+            CheckProjectName(connection, clean, null);
+            return clean;
+        });
+    }
+
+    /// <summary>
+    /// A new project with everything that fill adds, all in one transaction. fill gets a way to add an item:
+    /// its path, then the data of a binary file or the text of a text file, neither for a folder; the answer is
+    /// the id. It returns the id of the main file, or null. The folders around a path must be added before it.
+    /// </summary>
+    internal Project Import(string name, Func<Func<string, byte[]?, string?, string>, string?> fill)
+    {
+        var clean = ItemPath.CleanName(name);
+        return Write(connection =>
+        {
+            CheckProjectName(connection, clean, null);
+            var id = NewId();
+            Execute(
+                connection,
+                "INSERT INTO projects(id, name, name_key, created_at) VALUES($id, $name, $key, $now)",
+                ("$id", id), ("$name", clean), ("$key", ItemPath.Key(clean)), ("$now", Now()));
+            var count = 0;
+            var rules = false;
+            var main = fill((path, data, text) =>
+            {
+                CheckCount(++count);
+                rules |= ItemPath.Key(path) == ItemPath.Key("CLAUDE.md");
+                return text is not null ? InsertText(connection, id, path, text)
+                    : data is not null ? InsertBinary(connection, id, path, data)
+                    : InsertItem(connection, id, path, "folder", 0);
+            });
+            if (!rules && count < MostItems)
+            {
+                InsertText(connection, id, "CLAUDE.md", Lines(ClaudeMd));
+            }
+
+            if (main is not null)
+            {
+                Execute(
+                    connection,
+                    "UPDATE projects SET main_file_id = $main WHERE id = $id",
+                    ("$main", main), ("$id", id));
+            }
+
+            return LivingProject(connection, id);
+        });
+    }
+
     public void RenameProject(string id, string name)
     {
         var clean = ItemPath.CleanName(name);
@@ -398,6 +452,9 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
 
     internal static StoreException FileTooLarge() => new("too_large", "A file can have at most 20 MB.");
 
+    internal static StoreException TooManyItems() =>
+        new("too_large", "A project can hold at most 2,000 files and folders.");
+
     /// <summary>The text with "\n" as the only line ending.</summary>
     internal static string NormalizeLines(string text) =>
         text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
@@ -608,11 +665,11 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
         + "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         ("$key", ChangeKey(projectId)), ("$value", Now().ToString(CultureInfo.InvariantCulture)));
 
-    private static void CheckCount(int items)
+    internal static void CheckCount(int items)
     {
         if (items > MostItems)
         {
-            throw new StoreException("too_large", "A project can hold at most 2,000 files and folders.");
+            throw TooManyItems();
         }
     }
 

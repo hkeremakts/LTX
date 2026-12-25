@@ -3,6 +3,7 @@ import { get, post } from "./api.js";
 import {
   ask, button, closeProject, create, initTree, leaveNotice, loadFailed, loadTree, loadWorked, openProject, showDeleted,
 } from "./tree.js";
+import { initZip } from "./zip.js";
 
 const element = (id) => document.getElementById(id);
 let asked = 0; // only the newest answer is shown
@@ -83,6 +84,7 @@ async function reload() {
 
 export function initProjects() {
   initTree();
+  initZip(loadProjects);
   element("new-project").addEventListener("click", () => ask({
     title: "New project",
     label: "Name",

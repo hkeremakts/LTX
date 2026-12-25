@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Net.Http.Headers;
 
 namespace Ltx;
@@ -8,10 +9,15 @@ namespace Ltx;
 public static class FileApi
 {
     private const string Bytes = "application/octet-stream";
+    private const long MaxZipBytes = 50 * 1024 * 1024;
+
+    // A little more, so that the app and not the server answers a ZIP file that is a little too large.
+    private const long MaxZipRequestBytes = MaxZipBytes + 1024 * 1024;
 
     public static void Map(WebApplication app)
     {
         app.MapPost("/api/projects/{id}/upload", Upload);
+        app.MapPost("/api/projects/zip", ImportZip);
         app.MapGet("/api/items/{id}/content", (string id, HttpContext context, ProjectStore store, LiveDocs docs) =>
             Answer(() => Content(id, context, store, docs)));
         app.MapGet("/api/projects/{id}/zip", (string id, ProjectStore store, LiveDocs docs, AppPaths paths) =>
@@ -50,23 +56,77 @@ public static class FileApi
         });
     }
 
+    private static async Task<IResult> ImportZip(HttpContext context, ProjectStore store, AppPaths paths)
+    {
+        var request = context.Request;
+        var name = request.Query["name"].ToString();
+        try
+        {
+            store.CheckNewProjectName(name); // before the body is read
+            var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (limit is { IsReadOnly: false })
+            {
+                limit.MaxRequestBodySize = MaxZipRequestBytes;
+            }
+
+            Directory.CreateDirectory(paths.Builds);
+            // The file disappears when it is closed, also after an error or a broken connection.
+            using var file = new FileStream(
+                Path.Combine(paths.Builds, Guid.NewGuid().ToString("N") + ".zip"), FileMode.CreateNew,
+                FileAccess.ReadWrite, FileShare.None, 65536, FileOptions.DeleteOnClose);
+            try
+            {
+                if (!await CopyBody(request, file, MaxZipBytes))
+                {
+                    throw ZipTooLarge();
+                }
+            }
+            catch (BadHttpRequestException error) when (error.StatusCode != StatusCodes.Status413PayloadTooLarge)
+            {
+                return Security.Error("bad_request", StatusCodes.Status400BadRequest);
+            }
+            catch (BadHttpRequestException)
+            {
+                throw ZipTooLarge(); // over the limit of the server
+            }
+
+            file.Position = 0;
+            var (project, notes) = ZipImport.Run(file, name, store);
+            return Results.Json(new { Project = project, Notes = notes });
+        }
+        catch (StoreException error)
+        {
+            return Refusal(error);
+        }
+    }
+
+    private static StoreException ZipTooLarge() => new("too_large", "A ZIP file can have at most 50 MB.");
+
+    /// <summary>Copies the body. False as soon as it is too large; the rest is not read.</summary>
+    private static async Task<bool> CopyBody(HttpRequest request, Stream target, long most)
+    {
+        var piece = new byte[81920];
+        long length = 0;
+        int count;
+        while ((count = await request.Body.ReadAsync(piece, request.HttpContext.RequestAborted)) > 0)
+        {
+            length += count;
+            if (length > most)
+            {
+                return false;
+            }
+
+            target.Write(piece, 0, count);
+        }
+
+        return true;
+    }
+
     /// <summary>The body, or null as soon as it is too large. The rest is not read.</summary>
     private static async Task<byte[]?> ReadBody(HttpRequest request)
     {
         using var body = new MemoryStream();
-        var piece = new byte[81920];
-        int count;
-        while ((count = await request.Body.ReadAsync(piece, request.HttpContext.RequestAborted)) > 0)
-        {
-            if (body.Length + count > ProjectStore.MaxFileBytes)
-            {
-                return null;
-            }
-
-            body.Write(piece, 0, count);
-        }
-
-        return body.ToArray();
+        return await CopyBody(request, body, ProjectStore.MaxFileBytes) ? body.ToArray() : null;
     }
 
     private static IResult Content(string id, HttpContext context, ProjectStore store, LiveDocs docs)
@@ -157,20 +217,26 @@ public static class FileApi
         {
             return action();
         }
-        catch (StoreException e) when (e.Code == "bad_request")
+        catch (StoreException e)
+        {
+            return Refusal(e);
+        }
+    }
+
+    private static IResult Refusal(StoreException e)
+    {
+        if (e.Code == "bad_request")
         {
             return Security.Error("bad_request", StatusCodes.Status400BadRequest);
         }
-        catch (StoreException e)
+
+        var status = e.Code switch
         {
-            var status = e.Code switch
-            {
-                "not_found" => StatusCodes.Status404NotFound,
-                "taken" => StatusCodes.Status409Conflict,
-                "too_large" => StatusCodes.Status413PayloadTooLarge, // only an upload can be too large
-                _ => StatusCodes.Status400BadRequest, // bad_name
-            };
-            return Results.Json(new { error = e.Code, message = e.Message }, statusCode: status);
-        }
+            "not_found" => StatusCodes.Status404NotFound,
+            "taken" => StatusCodes.Status409Conflict,
+            "too_large" => StatusCodes.Status413PayloadTooLarge, // only something sent can be too large
+            _ => StatusCodes.Status400BadRequest, // bad_name, bad_zip
+        };
+        return Results.Json(new { error = e.Code, message = e.Message }, statusCode: status);
     }
 }

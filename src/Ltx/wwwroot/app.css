@@ -194,7 +194,7 @@ dialog h2 { margin: 0; font-size: 18px; }
 }
 .buttons a { padding: 4px 12px; }
 .row.drop { outline: 2px dashed var(--accent); outline-offset: -2px; }
-#upload-list { max-height: 50vh; overflow: auto; overflow-wrap: anywhere; }
+#upload-list, #zip-notes { max-height: 50vh; overflow: auto; overflow-wrap: anywhere; }
 
 .person-0 { --person: var(--person-0); }
 .person-1 { --person: var(--person-1); }
