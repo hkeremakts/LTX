@@ -1,8 +1,10 @@
 // The tree of one project, its live connection, the view of a file, and the dialogs.
 import { get, post } from "./api.js";
+import * as build from "./build.js";
 import * as editor from "./editor.js";
 import { Live } from "./live.js";
 import { currentName } from "./name.js";
+import * as people from "./people.js";
 import { buildTree } from "./tree-model.js";
 import { startUpload } from "./upload.js";
 
@@ -109,10 +111,11 @@ function connect(id) {
     url: url.href,
     name: currentName(),
     openSocket: (address) => new WebSocket(address),
-    onMessage: (message) => (message.type === "tree" ? takeTree(message) : editor.receive(message)),
+    onMessage: receive,
     onState: (state) => {
       editor.setOnline(state === "online");
       if (state === "offline") {
+        showPeople([]); // the next connection sends a new list
         window.dispatchEvent(new Event("ltx:offline"));
       }
     },
@@ -122,6 +125,7 @@ function connect(id) {
   });
   const current = live;
   editor.attach((message) => current.send(message));
+  build.resetBuild(id);
   live.start();
 }
 
@@ -130,6 +134,69 @@ function disconnect() {
   live = null;
   liveProject = null;
   editor.reset();
+  build.resetBuild(null);
+  showPeople([]);
+}
+
+function receive(message) {
+  if (message.type === "tree") {
+    takeTree(message);
+  } else if (message.type === "welcome") {
+    people.setSelf(message.connection);
+    build.rejoined();
+  } else if (message.type === "build") {
+    build.receiveBuild(message);
+  } else if (message.type === "people") {
+    showPeople(message.people);
+  } else {
+    editor.receive(message);
+  }
+}
+
+function showPeople(list) {
+  people.setPeople(list);
+  editor.showPeople(people.others());
+  people.renderBar(element("people"), goTo);
+  for (const marks of element("tree").querySelectorAll(".marks")) {
+    people.renderMarks(marks, marks.dataset.item);
+  }
+}
+
+// Opens the file that a person has open, and goes to their cursor.
+async function goTo(person) {
+  const item = items.find((one) => one.id === person.item);
+  if (!item) {
+    return;
+  }
+
+  reveal(item);
+  await choose(item);
+  if (editor.fileId() === item.id) {
+    editor.follow(person.connection);
+  }
+}
+
+// Opens the folders around a file.
+function reveal(item) {
+  for (const folder of items) {
+    if (folder.kind === "folder" && item.path.startsWith(`${folder.path}/`)) {
+      closed.delete(folder.id);
+    }
+  }
+}
+
+// Opens the file of a problem of the build, at its line.
+async function openProblem({ file, line }) {
+  const item = items.find((one) => one.path === file && one.kind !== "folder");
+  if (!item) {
+    return;
+  }
+
+  reveal(item);
+  await choose(item);
+  if (line && editor.fileId() === item.id) {
+    editor.goToLine(item.id, line);
+  }
 }
 
 export async function openProject(id) {
@@ -246,7 +313,10 @@ function row({ item, name, children }) {
     label.setAttribute("aria-current", String(item.id === selected));
   }
 
-  const line = create("div", { className: "row" }, label, menu(item, name));
+  const marks = create("span", { className: "marks" });
+  marks.dataset.item = item.id;
+  people.renderMarks(marks, item.id);
+  const line = create("div", { className: "row" }, label, marks, menu(item, name));
   if (folder) {
     takeDrops(line, item);
   }
@@ -437,6 +507,13 @@ function createItem(kind, title) {
 
 export function initTree() {
   editor.initEditor();
+  build.initBuild({
+    saved: editor.saved,
+    post,
+    name: currentName,
+    open: openProblem,
+    mark: editor.showProblems,
+  });
   element("new-file").addEventListener("click", () => createItem("text", "New file"));
   element("new-folder").addEventListener("click", () => createItem("folder", "New folder"));
   element("upload").addEventListener("click", () => chooseFiles(""));
