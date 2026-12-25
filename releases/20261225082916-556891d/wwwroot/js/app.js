@@ -34,7 +34,9 @@ async function start() {
     coverPage(false);
     await askName();
     element("app").hidden = false;
-    await showRoute();
+    const routed = showRoute();
+    limitColumns(); // the window may have become smaller while the columns were not shown
+    await routed;
   } else {
     // A page that is in use stays below the login, so that no text is lost.
     coverPage(!element("app").hidden);
@@ -126,16 +128,19 @@ function initPanes() {
 
 // The two borders can be dragged, or moved with the arrow keys.
 function initBorders() {
-  for (const border of document.querySelectorAll(".border")) {
+  const borders = document.querySelectorAll(".border");
+  // The history panel stands in the place of the PDF column.
+  const shown = (id) => element(id === "pdf" && !element("history").hidden ? "history" : id);
+  const set = (name, width) => frame.style.setProperty(`--${name}`, `${width}px`);
+  for (const border of borders) {
     const name = border.dataset.border;
-    // The history panel stands in the place of the PDF column.
-    const shown = (id) => element(id === "pdf" && !element("history").hidden ? "history" : id);
     const direction = name === "files" ? 1 : -1;
-    const resize = (width) => {
+    const limited = (width) => {
       const other = shown(name === "files" ? "pdf" : "files").offsetWidth;
       const most = Math.max(120, frame.clientWidth - other - 200);
-      frame.style.setProperty(`--${name}`, `${Math.min(Math.max(width, 120), most)}px`);
+      return Math.min(Math.max(width, 120), most);
     };
+    const resize = (width) => set(name, limited(width));
 
     border.addEventListener("pointerdown", (event) => {
       event.preventDefault();
@@ -155,6 +160,28 @@ function initBorders() {
       }
     });
   }
+
+  // For a smaller window, and for columns that are shown again after it became smaller. Both columns are
+  // limited together: the wider one gives way first, until both are equally wide. While the borders are not
+  // shown (narrow page, project list) the widths do not count.
+  const limitColumns = () => {
+    if ([...borders].some((border) => border.offsetWidth === 0)) {
+      return;
+    }
+
+    const columns = ["files", "pdf"].map((name) => ({ name, width: shown(name).offsetWidth }));
+    const [wide, narrow] = columns.sort((a, b) => b.width - a.width);
+    const room = frame.clientWidth - 200; // 200 px stay for the editor
+    const first = Math.max(120, Math.min(wide.width, Math.max(room - narrow.width, Math.floor(room / 2))));
+    const second = Math.max(120, Math.min(narrow.width, room - first));
+    for (const [column, width] of [[wide, first], [narrow, second]]) {
+      if (column.width > 0 && column.width !== width) {
+        set(column.name, width);
+      }
+    }
+  };
+  window.addEventListener("resize", limitColumns);
+  return limitColumns;
 }
 
 initLogin(start, start);
@@ -166,8 +193,9 @@ initPasswordDialog(() => {
 initClaudeDialog();
 initMenu();
 initPanes();
-initBorders();
+const limitColumns = initBorders();
 initProjects();
+window.addEventListener("hashchange", limitColumns); // after the listener of initProjects(), which shows the frame
 setPdfPane(new PdfPane(element("pdf-view"), element("pdf-toolbar")));
 window.addEventListener("ltx:login", start);
 window.addEventListener("ltx:offline", checkSession);

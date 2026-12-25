@@ -4,6 +4,17 @@ import { ApiError } from "./api.js";
 const element = (id) => document.getElementById(id);
 let runs = 0; // only the newest run asks in the dialog
 
+// A file that is dropped where nothing takes it would be opened by the browser, which leaves the page.
+export function guardFileDrops(target) {
+  for (const type of ["dragover", "drop"]) {
+    target.addEventListener(type, (event) => {
+      if (event.dataTransfer.types.includes("Files")) {
+        event.preventDefault();
+      }
+    });
+  }
+}
+
 export function uploadAddress(projectId, path, replace) {
   const id = encodeURIComponent(projectId);
   return `api/projects/${id}/upload?path=${encodeURIComponent(path)}&replace=${replace}`;

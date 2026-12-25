@@ -20,7 +20,8 @@ async function checkStart() {
     health = await response.json();
   } catch (error) {
     show("app", false, `App: no answer from api/health (${error.message})`);
-    for (const [id, name] of [["folder", "Data folder"], ["database", "Database"], ["note", "Note"]]) {
+    const others = [["folder", "Data folder"], ["database", "Database"], ["note", "Note"], ["backup", "Backup"]];
+    for (const [id, name] of others) {
       show(id, false, `${name}: unknown`);
     }
     return;
@@ -46,6 +47,13 @@ async function checkStart() {
     }
     show(id, index < failed, text + more);
   }
+
+  const backups = {
+    ok: "there is one of the last 3 days.",
+    old: "the newest one is more than 3 days old.",
+    none: "there is none yet.",
+  };
+  show("backup", health.backup === "ok", `Backup: ${backups[health.backup] ?? "unknown"}`);
 }
 
 function checkWebSocket() {
