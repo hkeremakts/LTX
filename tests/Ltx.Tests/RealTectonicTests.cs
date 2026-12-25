@@ -77,10 +77,11 @@ public sealed class RealTectonicTests : IDisposable
         Assert.Contains("\\foo", error.Message);
     }
 
-    // Rule 8. If Tectonic reads the file but deps.mk does not list it, stop and report it:
-    // decision 1 of the outline depends on it.
-    [Fact]
-    public async Task File_outside_the_project_opened_through_an_assembled_path_is_caught()
+    // The program of tools/tectonic: a file outside the project does not exist for a document.
+    [Theory]
+    [InlineData("\\up/\\up/\\up/")]
+    [InlineData("ABSOLUTE/")]
+    public async Task File_outside_the_project_opened_through_an_assembled_path_is_not_there(string path)
     {
         if (!_present)
         {
@@ -89,15 +90,36 @@ public sealed class RealTectonicTests : IDisposable
 
         // The build folder is <data>/builds/<id>/src, so three levels up is the data folder.
         File.WriteAllText(Path.Combine(_app.DataDir, "secret.txt"), "FOREIGN\n");
-        var (result, project) = await Build(Document("""
-            \def\up{..}
+        var (result, _) = await Build(Document($$"""
+            \def\up{..}\def\root{{{_app.DataDir}}}
             \newread\reader
-            \openin\reader=\up/\up/\up/secret.txt
-            \ifeof\reader NOTFOUND\else \read\reader to\line \line \fi
+            \openin\reader={{path.Replace("ABSOLUTE", "\\root", StringComparison.Ordinal)}}secret.txt
+            \ifeof\reader Hello\else \foundthefile \fi
             """));
 
-        Assert.False(result.Ok, "The document read a file outside its folder and was not caught.");
-        Assert.Equal("The document reads a file outside the project.", Assert.Single(result.Problems).Message);
+        Assert.True(result.Ok, Listed(result));
+    }
+
+    [Theory]
+    [InlineData("txt", "")]
+    [InlineData("log", "")]
+    [InlineData("log", "\\foo")]
+    public async Task File_outside_the_project_is_not_written(string extension, string mistake)
+    {
+        if (!_present)
+        {
+            return;
+        }
+
+        var (result, project) = await Build(Document($$"""
+            \def\up{..}\newwrite\writer
+            \immediate\openout\writer=\up/\up/\up/written.{{extension}}
+            \immediate\write\writer{text}\immediate\closeout\writer
+            Hello {{mistake}}
+            """));
+
+        Assert.False(result.Ok);
+        Assert.False(File.Exists(Path.Combine(_app.DataDir, "written." + extension)));
         Assert.Null(Builder.PdfFile(project));
     }
 

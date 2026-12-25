@@ -16,14 +16,18 @@ public sealed class TectonicException(string message, Exception? inner = null) :
 /// <summary>Finds, installs and runs the program that builds the PDF.</summary>
 public sealed class Tectonic(AppPaths paths, IConfiguration config, IHostEnvironment env, IHttpClientFactory http)
 {
-    private const string Release = "tectonic-0.17.0";
+    // The official program lets a document leave its folder; this one does not (tools/tectonic/README.md).
+    private const string Release = "tectonic-0.17.0-ltx.1";
     private const string Download =
-        "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/"
-        + "tectonic-0.17.0-x86_64-pc-windows-msvc.zip";
+        "https://github.com/hkeremakts/LTX/releases/download/tectonic-0.17.0-ltx.1/"
+        + "tectonic-0.17.0-ltx.1-x86_64-pc-windows-msvc.zip";
 
-    private const string Checksum = "f61ce51f0b0ade1015b7de7ef368541c5424e9756ecbd0d7af97d6d48030845f";
+    private const string Checksum = "e9c70df71d6f8322af679a37d061aa7f80ad2cc30dc4b1b268dd994c70f81db0";
     private const int MostOutput = 1024 * 1024;
     private const long MostWritten = 100L * 1024 * 1024;
+
+    // Tectonic keeps its output in memory until the end. Usual documents need up to 300 MB.
+    private const long MostMemory = 1024L * 1024 * 1024;
 
     private static readonly TimeSpan DownloadTime = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan Measure = TimeSpan.FromMilliseconds(500);
@@ -122,11 +126,6 @@ public sealed class Tectonic(AppPaths paths, IConfiguration config, IHostEnviron
 
     public async Task<TectonicRun> Run(string folder, string mainFile, TimeSpan limit, CancellationToken stop)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            throw new TectonicException("Building the PDF is switched off for the moment.");
-        }
-
         var program = await Program(stop);
         var output = Path.Combine(folder, "out");
         var home = Path.Combine(paths.Tools, "home");
@@ -235,7 +234,7 @@ public sealed class Tectonic(AppPaths paths, IConfiguration config, IHostEnviron
             var pause = left < Measure ? TimeSpan.FromTicks(Math.Max(left.Ticks, 0)) : Measure;
             await Task.WhenAny(exited, Task.Delay(pause, stop));
             stop.ThrowIfCancellationRequested();
-            if (SizeOf(output) > MostWritten)
+            if (SizeOf(output) > MostWritten || MemoryOf(process) > MostMemory)
             {
                 return "size";
             }
@@ -249,6 +248,19 @@ public sealed class Tectonic(AppPaths paths, IConfiguration config, IHostEnviron
             {
                 return "time";
             }
+        }
+    }
+
+    private static long MemoryOf(Process process)
+    {
+        try
+        {
+            process.Refresh();
+            return process.HasExited ? 0 : process.WorkingSet64;
+        }
+        catch (Exception error) when (error is InvalidOperationException or Win32Exception)
+        {
+            return 0; // it has ended in the meantime
         }
     }
 

@@ -27,13 +27,18 @@ echo "== NuGet packages"
 cd "$root"
 dotnet restore Ltx.slnx
 
-echo "== Tectonic 0.17.0"
-if [ ! -x "$root/.local/tectonic/tectonic" ]; then
+echo "== Tectonic 0.17.0 for LTX (tools/tectonic/README.md)"
+release="tectonic-0.17.0-ltx.1"
+checksum="df51b6b81d5f7ff9eb2753b48613f211acad6c43f36dec55839b5bfb3c8f97aa"
+if [ ! -x "$root/.local/tectonic/tectonic" ] || [ "$(cat "$root/.local/tectonic/release" 2>/dev/null)" != "$release" ]; then
   new="$(mktemp -d)"
-  curl -fL --retry 3 -o "$new/tectonic.tar.gz" \
-    "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-aarch64-apple-darwin.tar.gz"
+  curl -fL --retry 3 -o "$new/tectonic.zip" \
+    "https://github.com/hkeremakts/LTX/releases/download/$release/$release-aarch64-apple-darwin.zip"
+  echo "$checksum  $new/tectonic.zip" | shasum -a 256 -c -
+  rm -rf "$root/.local/tectonic"
   mkdir -p "$root/.local/tectonic"
-  tar -xzf "$new/tectonic.tar.gz" -C "$root/.local/tectonic"
+  unzip -q "$new/tectonic.zip" -d "$root/.local/tectonic"
+  echo "$release" > "$root/.local/tectonic/release"
   rm -rf "$new"
 fi
 

@@ -11,8 +11,8 @@ namespace Ltx.Tests;
 public sealed class TectonicTests : IDisposable
 {
     private const string Download =
-        "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/"
-        + "tectonic-0.17.0-x86_64-pc-windows-msvc.zip";
+        "https://github.com/hkeremakts/LTX/releases/download/tectonic-0.17.0-ltx.1/"
+        + "tectonic-0.17.0-ltx.1-x86_64-pc-windows-msvc.zip";
 
     private static readonly TimeSpan Long = TimeSpan.FromSeconds(60);
 
@@ -116,6 +116,17 @@ public sealed class TectonicTests : IDisposable
     }
 
     [Fact]
+    public async Task Program_that_takes_too_much_memory_is_stopped()
+    {
+        // The script becomes one process that holds 1.2 GB.
+        _fake.Do("exec perl -e '$a = \"x\" x 1200000000; sleep 60'");
+
+        var run = await Run();
+
+        Assert.Equal("size", run.Stopped);
+    }
+
+    [Fact]
     public async Task Only_the_first_megabyte_of_the_output_is_kept()
     {
         _fake.Do("echo first; head -c 3000000 /dev/zero | tr '\\0' a; echo last");
@@ -169,7 +180,7 @@ public sealed class TectonicTests : IDisposable
     [Fact]
     public async Task Installed_program_is_not_downloaded_again()
     {
-        var exe = Path.Combine(_folder, "tools", "tectonic-0.17.0", "tectonic.exe");
+        var exe = Path.Combine(_folder, "tools", "tectonic-0.17.0-ltx.1", "tectonic.exe");
         Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
         File.WriteAllText(exe, "here");
         var web = new Answers(() => throw new HttpRequestException("must not be asked"));
