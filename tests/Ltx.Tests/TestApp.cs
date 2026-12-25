@@ -35,6 +35,10 @@ public sealed class TestApp : WebApplicationFactory<Program>
         Code = before.Code;
         Password = before.Password;
         SetupHash = before.SetupHash;
+        foreach (var (key, value) in before.Settings)
+        {
+            Settings[key] = value;
+        }
     }
 
     public string DataDir { get; }
@@ -52,6 +56,9 @@ public sealed class TestApp : WebApplicationFactory<Program>
 
     /// <summary>Change it only before the app is used for the first time.</summary>
     public string EnvironmentName { get; set; } = "Testing";
+
+    /// <summary>Further settings of the app. Change them only before the app is used for the first time.</summary>
+    public Dictionary<string, string> Settings { get; } = [];
 
     /// <summary>Everything the app has logged, with the exceptions.</summary>
     public ConcurrentQueue<string> Logged { get; } = new();
@@ -96,6 +103,11 @@ public sealed class TestApp : WebApplicationFactory<Program>
         builder.UseEnvironment(EnvironmentName);
         builder.UseSetting("LTX_DATA_DIR", DataDir);
         builder.UseSetting("LTX_SETUP_HASH", SetupHash);
+        foreach (var (key, value) in Settings)
+        {
+            builder.UseSetting(key, value);
+        }
+
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<TimeProvider>(Clock);
