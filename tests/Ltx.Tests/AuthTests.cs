@@ -507,7 +507,7 @@ public sealed class AuthTests
         var token = SetUp(app);
         Of(app).Login(TestApp.Secret(), Ip, null);
 
-        Assert.Equal(1L, app.Sql("PRAGMA user_version"));
+        Assert.True((long)(app.Sql("PRAGMA user_version"))! >= 1); // later tasks add migrations
         Assert.Equal(app.Now(), app.Sql($"SELECT created_at FROM sessions WHERE hash = '{Auth.HashToken(token)}'"));
         Assert.Equal(1L, app.Sql("SELECT count(*) FROM sessions WHERE ended_at IS NULL"));
         Assert.Equal(app.Now(), app.Sql("SELECT at FROM attempts WHERE in_total = 1 AND key LIKE 'ip:%'"));
