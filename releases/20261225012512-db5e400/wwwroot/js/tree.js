@@ -1,6 +1,11 @@
-// The tree of one project, the read-only view of a file, and the dialogs.
+// The tree of one project, its live connection, the view of a file, and the dialogs.
 import { get, post } from "./api.js";
+import * as editor from "./editor.js";
+import { Live } from "./live.js";
+import { currentName } from "./name.js";
+import * as people from "./people.js";
 import { buildTree } from "./tree-model.js";
+import { startUpload } from "./upload.js";
 
 const element = (id) => document.getElementById(id);
 const closed = new Set(); // folders the user has closed
@@ -10,6 +15,9 @@ let items = [];
 let selected = null;
 let shown = ""; // what the tree shows now, so that an unchanged tree is left alone
 let asked = 0; // only the newest answer is shown
+let live = null;
+let liveProject = null; // may outlast projectId until the text is saved
+let held = false; // another project was asked for while text was unsaved
 
 export function create(tag, properties = {}, ...children) {
   const node = Object.assign(document.createElement(tag), properties);
@@ -94,16 +102,107 @@ export async function showDeleted(title, load, restore, after) {
   }
 }
 
+function connect(id) {
+  const url = new URL(`ws?project=${encodeURIComponent(id)}`, location.href);
+  url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  liveProject = id;
+  live = new Live({
+    url: url.href,
+    name: currentName(),
+    openSocket: (address) => new WebSocket(address),
+    onMessage: receive,
+    onState: (state) => {
+      editor.setOnline(state === "online");
+      if (state === "offline") {
+        showPeople([]); // the next connection sends a new list
+        window.dispatchEvent(new Event("ltx:offline"));
+      }
+    },
+    setTimer: (run, ms) => {
+      setTimeout(run, ms);
+    },
+  });
+  const current = live;
+  editor.attach((message) => current.send(message));
+  live.start();
+}
+
+function disconnect() {
+  live?.stop();
+  live = null;
+  liveProject = null;
+  editor.reset();
+  showPeople([]);
+}
+
+function receive(message) {
+  if (message.type === "tree") {
+    takeTree(message);
+  } else if (message.type === "welcome") {
+    people.setSelf(message.connection);
+  } else if (message.type === "people") {
+    showPeople(message.people);
+  } else {
+    editor.receive(message);
+  }
+}
+
+function showPeople(list) {
+  people.setPeople(list);
+  editor.showPeople(people.others());
+  people.renderBar(element("people"), goTo);
+  for (const marks of element("tree").querySelectorAll(".marks")) {
+    people.renderMarks(marks, marks.dataset.item);
+  }
+}
+
+// Opens the file that a person has open, and goes to their cursor.
+async function goTo(person) {
+  const item = items.find((one) => one.id === person.item);
+  if (!item) {
+    return;
+  }
+
+  for (const folder of items) {
+    if (folder.kind === "folder" && item.path.startsWith(`${folder.path}/`)) {
+      closed.delete(folder.id);
+    }
+  }
+
+  await choose(item);
+  if (editor.fileId() === item.id) {
+    editor.follow(person.connection);
+  }
+}
+
 export async function openProject(id) {
+  // The connection of the other project must stay until its text is saved.
+  if (liveProject !== null && liveProject !== id && editor.isUnsaved()) {
+    held = true;
+    location.replace(`#/p/${liveProject}`);
+    return;
+  }
+
+  if (liveProject !== id) {
+    disconnect();
+    connect(id);
+  }
+
+  if (held) {
+    held = false;
+    element("notice").textContent = "Wait until your text is saved.";
+  }
+
   if (id !== projectId) {
     projectId = id;
     project = null;
     items = [];
-    selected = null;
+    selected = editor.fileId();
     shown = "";
     closed.clear();
     element("project-name").textContent = "";
     element("tree").replaceChildren();
+    element("download-zip").href = `api/projects/${encodeURIComponent(id)}/zip`;
     await showFile();
   }
 
@@ -113,6 +212,11 @@ export async function openProject(id) {
 export function closeProject() {
   projectId = null;
   asked++;
+  editor.saved().then(() => {
+    if (projectId === null) {
+      disconnect();
+    }
+  });
 }
 
 // Loads the tree again. A project that is gone leads back to the list.
@@ -128,7 +232,7 @@ export async function loadTree() {
   } catch (error) {
     if (number === asked) {
       element("notice").textContent = error.message;
-      if (error.code === "not_found") {
+      if (error.code === "not_found" && !editor.isUnsaved()) {
         location.replace("#/");
       }
     }
@@ -136,10 +240,20 @@ export async function loadTree() {
     return;
   }
 
-  if (number !== asked) {
-    return;
+  if (number === asked) {
+    await applyTree(answer);
   }
+}
 
+// A tree of the server, newer than any answer that is still on its way.
+async function takeTree({ project: changed, items: list }) {
+  if (changed.id === projectId) {
+    asked++;
+    await applyTree({ project: changed, items: list });
+  }
+}
+
+async function applyTree(answer) {
   project = answer.project;
   items = answer.items;
   element("project-name").textContent = project.name;
@@ -175,12 +289,49 @@ function row({ item, name, children }) {
     label.setAttribute("aria-current", String(item.id === selected));
   }
 
-  const node = create("li", {}, create("div", { className: "row" }, label, menu(item, name)));
+  const marks = create("span", { className: "marks" });
+  marks.dataset.item = item.id;
+  people.renderMarks(marks, item.id);
+  const line = create("div", { className: "row" }, label, marks, menu(item, name));
+  if (folder) {
+    takeDrops(line, item);
+  }
+
+  const node = create("li", {}, line);
   if (open) {
     node.append(create("ul", {}, ...children.map(row)));
   }
 
   return node;
+}
+
+// Files that are dropped on the row of a folder are uploaded into it.
+function takeDrops(line, folder) {
+  line.addEventListener("dragover", (event) => {
+    if (event.dataTransfer.types.includes("Files")) {
+      event.preventDefault();
+      line.classList.add("drop");
+    }
+  });
+  line.addEventListener("dragleave", (event) => {
+    if (!line.contains(event.relatedTarget)) {
+      line.classList.remove("drop");
+    }
+  });
+  line.addEventListener("drop", (event) => {
+    event.preventDefault();
+    line.classList.remove("drop");
+    startUpload(projectId, folder.path, [...event.dataTransfer.files], loadTree);
+  });
+}
+
+// Asks for files and uploads them into a folder, "" for the top of the project.
+function chooseFiles(folder) {
+  const input = element("upload-input");
+  const id = projectId;
+  input.value = ""; // so that the same files can be chosen again
+  input.onchange = () => startUpload(id, folder, [...input.files], loadTree);
+  input.click();
 }
 
 function toggle(item) {
@@ -198,36 +349,37 @@ async function choose(item) {
   await showFile();
 }
 
-// Text files are shown read-only for now.
+// Text files are shown in the editor, images as a preview.
 async function showFile() {
   const item = items.find((one) => one.id === selected);
-  const viewer = element("viewer");
+  // A file that is gone stays in the editor: the server says "closed", and the text is kept.
+  if (!item && selected !== null && editor.fileId() === selected) {
+    return;
+  }
+
+  const wanted = selected;
+  if (!await editor.show(item?.kind === "text" ? item : null) || wanted !== selected) {
+    return;
+  }
+
   const title = element("file-title");
-  if (!item || item.kind !== "text") {
-    viewer.hidden = true;
-    viewer.value = "";
+  const preview = element("preview");
+  const image = item?.kind === "binary" && /\.(png|jpe?g|gif|webp)$/i.test(item.path);
+  preview.hidden = !image;
+  if (image) {
+    const source = `api/items/${item.id}/content`;
+    preview.alt = item.path;
+    if (preview.getAttribute("src") !== source) {
+      preview.src = source;
+    }
+  } else {
+    preview.removeAttribute("src");
+  }
+
+  if (item?.kind === "text" || image) {
+    title.textContent = item.path;
+  } else {
     title.textContent = item ? `${item.path} cannot be shown.` : "Choose a file in the column Files.";
-    return;
-  }
-
-  title.textContent = item.path;
-  let text;
-  try {
-    ({ text } = await get(`api/items/${item.id}/text`));
-  } catch (error) {
-    if (selected === item.id) {
-      viewer.hidden = true;
-      title.textContent = `${item.path}: ${error.message}`;
-    }
-
-    return;
-  }
-
-  if (selected === item.id) {
-    viewer.hidden = false;
-    if (viewer.value !== text) {
-      viewer.value = text; // left alone when equal, to keep the scroll position
-    }
   }
 }
 
@@ -243,7 +395,11 @@ function menu(item, name) {
   });
   const main = entry("Set as main file", () => setMain(item));
   main.disabled = !(item.kind === "text" && !item.path.includes("/") && item.path.toLowerCase().endsWith(".tex"));
+  const transfer = item.kind === "folder"
+    ? entry("Upload", () => chooseFiles(item.path))
+    : create("a", { href: `api/items/${item.id}/content?download=1`, download: "", textContent: "Download" });
   details.append(summary, create("div", { className: "menu-items" },
+    transfer,
     entry("Rename", () => rename(item, name)),
     entry("Move", () => move(item)),
     entry("Delete", () => remove(item)),
@@ -326,8 +482,10 @@ function createItem(kind, title) {
 }
 
 export function initTree() {
+  editor.initEditor();
   element("new-file").addEventListener("click", () => createItem("text", "New file"));
   element("new-folder").addEventListener("click", () => createItem("folder", "New folder"));
+  element("upload").addEventListener("click", () => chooseFiles(""));
   element("deleted-files").addEventListener("click", () => {
     const id = encodeURIComponent(projectId);
     showDeleted(

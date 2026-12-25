@@ -6,6 +6,14 @@
   --soft: #6E675B;
   --accent: #1F5C57;
   --error: #A4372B;
+  --person-0: #A4372B;
+  --person-1: #1F5C9E;
+  --person-2: #3F6B1F;
+  --person-3: #6A3D9A;
+  --person-4: #8A5300;
+  --person-5: #00696B;
+  --person-6: #A0246B;
+  --person-7: #454F5E;
   --code-font: 14px ui-monospace, Menlo, Consolas, monospace;
   color-scheme: light;
 }
@@ -20,7 +28,7 @@ body {
   font: 15px/1.4 system-ui, sans-serif;
 }
 
-code, pre, textarea { font: var(--code-font); }
+code, pre { font: var(--code-font); }
 a { color: var(--accent); }
 
 button, input, summary {
@@ -52,6 +60,18 @@ form button[type="submit"] { margin-top: 8px; }
 .warning { color: var(--soft); margin: 0; }
 
 .card { max-width: 360px; margin: 10vh auto; padding: 0 16px; }
+.card.over {
+  position: fixed;
+  inset: 10vh 0 auto;
+  z-index: 10;
+  max-height: 80vh;
+  overflow: auto;
+  margin: 0 auto;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 0 0 100vmax rgb(35 33 29 / 50%);
+}
 
 .topbar {
   display: flex;
@@ -63,7 +83,7 @@ form button[type="submit"] { margin-top: 8px; }
   border-bottom: 1px solid var(--line);
 }
 
-#notice { color: var(--soft); }
+#notice, #save-state { color: var(--soft); }
 .panes { display: none; gap: 4px; }
 .panes [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 
@@ -121,31 +141,93 @@ dialog h2 { margin: 0; font-size: 18px; }
 .rows .name, .row .name { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .tree { margin-top: 8px; }
 .tree ul { padding-left: 14px; }
+/* A file name keeps some width; marks that do not fit beside it go to their own line. */
+.tree .row .name { min-width: min(8ch, 100%); }
 .row .name { background: none; border-color: transparent; padding: 2px 6px; }
 .row .name[aria-current="true"] { border-color: var(--accent); color: var(--accent); }
 .row summary { list-style: none; padding: 0 8px; }
 .row details[open] { flex-basis: 100%; text-align: right; }
 .row details .menu-items { position: static; margin-top: 4px; }
 
-#editor { padding: 0 8px 8px; }
-#editor textarea {
-  display: block;
-  width: 100%;
-  height: calc(100% - 56px);
-  resize: none;
-  padding: 8px;
-  background: var(--paper);
-  color: var(--ink);
+#editor { display: flex; flex-direction: column; padding: 0 8px 8px; }
+#blocked { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 8px; color: var(--error); }
+#blocked button { color: var(--ink); }
+#code { flex: 1; min-height: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.cm-editor { height: 100%; }
+.cm-editor .cm-scroller { font: var(--code-font); }
+.cm-editor .cm-gutters { background: var(--panel); color: var(--soft); border-color: var(--line); }
+.cm-editor .cm-content { caret-color: var(--ink); }
+#code .cm-activeLine, #code .cm-activeLineGutter { background: rgb(31 92 87 / 7%); }
+.tok-keyword { color: var(--accent); }
+.tok-atom { color: #7A4B12; }
+.tok-string { color: #3F6B1F; }
+.tok-comment { color: var(--soft); font-style: italic; }
+.tok-bracket { color: #5B4A8A; }
+.tok-invalid { color: var(--error); }
+#file-title { overflow-wrap: anywhere; }
+#preview { display: block; max-width: 100%; }
+
+.buttons a, .menu-items a[download] {
+  background: var(--panel);
+  color: inherit;
   border: 1px solid var(--line);
   border-radius: 6px;
+  text-decoration: none;
 }
-#file-title { overflow-wrap: anywhere; }
+.buttons a { padding: 4px 12px; }
+.row.drop { outline: 2px dashed var(--accent); outline-offset: -2px; }
+#upload-list { max-height: 50vh; overflow: auto; overflow-wrap: anywhere; }
+
+.person-0 { --person: var(--person-0); }
+.person-1 { --person: var(--person-1); }
+.person-2 { --person: var(--person-2); }
+.person-3 { --person: var(--person-3); }
+.person-4 { --person: var(--person-4); }
+.person-5 { --person: var(--person-5); }
+.person-6 { --person: var(--person-6); }
+.person-7 { --person: var(--person-7); }
+
+/* The others in the top bar; many of them scroll, the bar keeps its height. */
+.people { display: flex; gap: 4px; min-width: 0; margin: 0; padding: 2px; overflow-x: auto; list-style: none; }
+.people li { flex: none; }
+.people button { color: var(--person); border-color: var(--person); padding: 1px 8px; }
+.marks { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.mark { color: var(--person); border: 1px solid var(--person); border-radius: 6px; padding: 0 4px; font-size: 12px; }
+.mark, .people button {
+  max-width: 9em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The cursors of the others. The line takes no room, so that moving never moves the text. */
+#code .cm-content { padding-top: 1.4em; }
+#code .cm-scroller { overflow-x: hidden; }
+.cm-person-cursor { position: relative; margin: 0 -1px; border-left: 2px solid var(--person); }
+.cm-person-selection { background: color-mix(in srgb, var(--person) 18%, transparent); }
+.cm-person-name {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  z-index: 2;
+  max-width: 12em;
+  overflow: hidden;
+  padding: 0 4px;
+  background: var(--person);
+  color: var(--paper);
+  font: 11px/1.3 system-ui, sans-serif;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  animation: person-name-fade 0.4s 3s forwards;
+}
+@keyframes person-name-fade { to { opacity: 0; visibility: hidden; } }
 
 @media (max-width: 899px) {
   .panes { display: flex; }
   #frame { grid-template-columns: minmax(0, 1fr); }
   #frame .border, #frame section { display: none; }
   #frame[data-pane="files"] #files,
-  #frame[data-pane="editor"] #editor,
   #frame[data-pane="pdf"] #pdf { display: block; }
+  #frame[data-pane="editor"] #editor { display: flex; }
 }

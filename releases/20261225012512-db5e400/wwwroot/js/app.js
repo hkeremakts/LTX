@@ -1,8 +1,11 @@
 // Chooses between the login view and the app, and runs the frame.
 import { get, post } from "./api.js";
+import { isUnsaved } from "./editor.js";
 import { hideLogin, initLogin, showLogin } from "./login.js";
+import { askName } from "./name.js";
 import { initPasswordDialog, openPasswordDialog } from "./password.js";
 import { initProjects, showRoute } from "./projects.js";
+import { closeProject } from "./tree.js";
 
 const element = (id) => document.getElementById(id);
 const frame = element("frame");
@@ -12,7 +15,11 @@ async function start() {
   try {
     session = await get("api/session");
   } catch (error) {
-    element("app").hidden = true;
+    if (!element("app").hidden) {
+      element("notice").textContent = `LTX cannot be reached. ${error.message}`;
+      return; // the page stays, with the text that is in it
+    }
+
     element("login").hidden = false;
     element("login-error").textContent = `LTX cannot be reached. ${error.message}`;
     return;
@@ -21,16 +28,39 @@ async function start() {
   element("menu").open = false;
   if (session.loggedIn) {
     hideLogin();
+    coverPage(false);
+    await askName();
     element("app").hidden = false;
     await showRoute();
   } else {
-    element("app").hidden = true;
-    for (const dialog of document.querySelectorAll("dialog[open]")) {
+    // A page that is in use stays below the login, so that no text is lost.
+    coverPage(!element("app").hidden);
+    for (const dialog of document.querySelectorAll("dialog[open]:not(#name-dialog)")) {
       dialog.close();
     }
 
     element("login-error").textContent = "";
     showLogin(session.password);
+  }
+}
+
+function coverPage(covered) {
+  element("app").inert = covered;
+  element("login").classList.toggle("over", covered);
+}
+
+// After a lost connection: is the session still valid? fetch, because get() leaves the page during a restart.
+async function checkSession() {
+  let session;
+  try {
+    session = await (await fetch("api/session")).json();
+  } catch {
+    return; // not reachable yet
+  }
+
+  const covered = element("login").classList.contains("over");
+  if ((session.loggedIn === false && !covered) || (session.loggedIn === true && covered)) {
+    await start();
   }
 }
 
@@ -42,6 +72,12 @@ function initMenu() {
     openPasswordDialog();
   });
   element("sign-out").addEventListener("click", async () => {
+    menu.open = false;
+    if (isUnsaved()) {
+      element("notice").textContent = "Wait until your text is saved.";
+      return;
+    }
+
     try {
       await post("api/logout");
     } catch (error) {
@@ -50,6 +86,8 @@ function initMenu() {
     }
 
     element("notice").textContent = "";
+    closeProject();
+    element("app").hidden = true;
     await start();
   });
   menu.addEventListener("keydown", (event) => {
@@ -113,10 +151,13 @@ function initBorders() {
 initLogin(start, start);
 initPasswordDialog(() => {
   element("notice").textContent = "Password changed.";
+  // The sockets close before the new cookie arrives, so the login may have appeared.
+  checkSession();
 });
 initMenu();
 initPanes();
 initBorders();
 initProjects();
 window.addEventListener("ltx:login", start);
+window.addEventListener("ltx:offline", checkSession);
 start();

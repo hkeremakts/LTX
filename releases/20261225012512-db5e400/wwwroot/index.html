@@ -42,6 +42,8 @@
         <button type="button" data-pane="editor" aria-pressed="true">Editor</button>
         <button type="button" data-pane="pdf" aria-pressed="false">PDF</button>
       </nav>
+      <ul id="people" class="people" aria-label="Others in this project" hidden></ul>
+      <span id="save-state" role="status"></span>
       <span id="notice" role="status"></span>
       <details id="menu" class="menu">
         <summary>Menu</summary>
@@ -71,21 +73,43 @@
         <div class="buttons">
           <button type="button" id="new-file">New file</button>
           <button type="button" id="new-folder">New folder</button>
+          <button type="button" id="upload">Upload</button>
           <button type="button" id="deleted-files">Deleted files</button>
+          <a id="download-zip" download>Download as ZIP</a>
         </div>
+        <input id="upload-input" type="file" multiple hidden>
         <ul id="tree" class="tree"></ul>
       </section>
       <div class="border" data-border="files" role="separator" aria-orientation="vertical"
            aria-label="Width of the file column" tabindex="0"></div>
       <section id="editor" aria-label="Editor">
         <p id="file-title">Choose a file in the column Files.</p>
-        <textarea id="viewer" readonly spellcheck="false" aria-labelledby="file-title" hidden></textarea>
+        <div id="blocked" role="alert" hidden>
+          <span id="blocked-text"></span>
+          <button type="button" id="download-mine">Download my version</button>
+          <button type="button" id="reload">Reload</button>
+          <button type="button" id="restore">Restore file</button>
+        </div>
+        <div id="code" hidden></div>
+        <img id="preview" alt="" hidden>
       </section>
       <div class="border" data-border="pdf" role="separator" aria-orientation="vertical"
            aria-label="Width of the PDF column" tabindex="0"></div>
       <section id="pdf" aria-label="PDF"></section>
     </main>
   </div>
+
+  <dialog id="name-dialog" aria-labelledby="name-title">
+    <form id="name-form">
+      <h2 id="name-title">Your name</h2>
+      <label for="name-input">Others see this name</label>
+      <input id="name-input" type="text" autocomplete="nickname" spellcheck="false">
+      <p id="name-error" class="error" role="alert"></p>
+      <div class="actions">
+        <button type="submit">OK</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="ask-dialog" aria-labelledby="ask-title">
     <form id="ask-form">
@@ -110,7 +134,23 @@
     </div>
   </dialog>
 
-  <dialog id="password-dialog" aria-labelledby="password-title">
+  <dialog id="upload-dialog" aria-labelledby="upload-title">
+    <h2 id="upload-title">Upload</h2>
+    <ul id="upload-list" class="rows" aria-live="polite"></ul>
+    <div id="upload-question" role="alert" hidden>
+      <p id="upload-taken"></p>
+      <p>Replace it? The old file goes to Deleted files.</p>
+      <div class="actions">
+        <button type="button" id="upload-skip">Skip</button>
+        <button type="button" id="upload-replace">Replace</button>
+      </div>
+    </div>
+    <div class="actions">
+      <button type="button" id="upload-close">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="password-dialog"aria-labelledby="password-title">
     <form id="password-form">
       <h2 id="password-title">Change password</h2>
       <p>Everyone else is signed out, and every Claude has to be connected again</p>
