@@ -1,0 +1,88 @@
+name: tectonic
+# Builds the patched Tectonic (tools/tectonic/README.md) and publishes it as a release.
+on:
+  push:
+    branches: [dev]
+    paths: ["tools/tectonic/**", ".github/workflows/tectonic.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  RELEASE: tectonic-0.17.0-ltx.1
+  SOURCE: 8c0126a9653239a2e6e0a5274af9b8510f643030
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, exe: tectonic.exe }
+          - { os: macos-latest, target: aarch64-apple-darwin, exe: tectonic }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: ltx
+      - uses: actions/checkout@v4
+        with:
+          repository: tectonic-typesetting/tectonic
+          ref: ${{ env.SOURCE }}
+          submodules: true
+          path: t
+      - run: git apply --verbose ../ltx/tools/tectonic/ltx.patch
+        working-directory: t
+      - run: |
+          rustup update --no-self-update stable && rustup default stable
+          rustup target add ${{ matrix.target }}
+      - if: runner.os == 'macOS'
+        run: brew install autoconf-archive automake libtool pkg-config
+      - run: cargo install --git https://github.com/mcgoo/cargo-vcpkg --branch master cargo-vcpkg
+      - uses: actions/cache@v4
+        with:
+          path: vcpkg-cache
+          key: vcpkg-${{ matrix.target }}-${{ hashFiles('t/Cargo.toml') }}
+      - run: mkdir -p ../vcpkg-cache && cargo vcpkg -v build --target ${{ matrix.target }}
+        working-directory: t
+        env:
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg-cache
+      - run: |
+          echo "TECTONIC_DEP_BACKEND=vcpkg" >> "$GITHUB_ENV"
+          echo "VCPKG_ROOT=$GITHUB_WORKSPACE/t/target/vcpkg" >> "$GITHUB_ENV"
+      - if: runner.os == 'Windows'
+        run: |
+          echo "RUSTFLAGS=-Ctarget-feature=+crt-static" >> "$GITHUB_ENV"
+          echo "VCPKGRS_TRIPLET=x64-windows-static-release" >> "$GITHUB_ENV"
+          echo "VCPKG_DEFAULT_HOST_TRIPLET=x64-windows-static-release" >> "$GITHUB_ENV"
+      - run: cargo build --locked --release --target ${{ matrix.target }}
+        working-directory: t
+      - run: cargo test --locked --release --target ${{ matrix.target }} -p tectonic_io_base --lib
+        working-directory: t
+      - run: |
+          mkdir out && cp "t/target/${{ matrix.target }}/release/${{ matrix.exe }}" out/
+          bash ltx/tools/tectonic/check.sh "out/${{ matrix.exe }}"
+          name="$RELEASE-${{ matrix.target }}.zip"
+          if [ "$RUNNER_OS" = Windows ]; then (cd out && 7z a "../$name" "${{ matrix.exe }}"); else (cd out && zip "../$name" "${{ matrix.exe }}"); fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ env.RELEASE }}-${{ matrix.target }}.zip
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: |
+          sha256sum *.zip | tee SHA256SUMS
+          gh release create "$RELEASE" *.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$RELEASE" --notes "Tectonic 0.17.0 (MIT licence, https://github.com/tectonic-typesetting/tectonic) with tools/tectonic/ltx.patch."
+        env:
+          GH_TOKEN: ${{ github.token }}

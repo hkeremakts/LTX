@@ -1,0 +1,103 @@
+diff --git a/crates/io_base/src/filesystem.rs b/crates/io_base/src/filesystem.rs
+index 9b59baf..ba5cd93 100644
+--- a/crates/io_base/src/filesystem.rs
++++ b/crates/io_base/src/filesystem.rs
+@@ -72,6 +72,18 @@ impl IoProvider for FilesystemPrimaryInputIo {
+     }
+ }
+ 
++/// LTX patch: whether a name that a document uses stays inside the folder it is
++/// joined to. The rules are those of Windows and Unix together, on every system:
++/// no root, no drive or stream (`:`), and no part that is made of dots and spaces
++/// only (Windows ignores those at the end of a part), except `.`.
++pub fn stays_inside(name: &str) -> bool {
++    !name.starts_with(['/', '\\'])
++        && !name.contains([':', '\0'])
++        && name.split(['/', '\\']).all(|part| {
++            part.is_empty() || part == "." || !part.trim_matches([' ', '.']).is_empty()
++        })
++}
++
+ /// FilesystemIo is an I/O provider that reads, and optionally writes, files
+ /// from a given root directory.
+ ///
+@@ -127,6 +139,10 @@ impl IoProvider for FilesystemIo {
+             return OpenResult::NotAvailable;
+         }
+ 
++        if !stays_inside(name) {
++            return OpenResult::Err(TectonicIoError::PathForbidden(name.into()).into());
++        }
++
+         let path = match self.construct_path(name) {
+             Ok(p) => p,
+             Err(e) => return OpenResult::Err(e),
+@@ -163,6 +179,11 @@ impl IoProvider for FilesystemIo {
+         name: &str,
+         status: &mut dyn StatusBackend,
+     ) -> OpenResult<(InputHandle, Option<PathBuf>)> {
++        // LTX patch: a file outside the folder does not exist for the document.
++        if !stays_inside(name) {
++            return OpenResult::NotAvailable;
++        }
++
+         let path = match self.construct_path(name) {
+             Ok(p) => p,
+             Err(e) => return OpenResult::Err(e),
+@@ -280,3 +301,25 @@ fn make_abspath<P: AsRef<Path>>(path: P) -> Result<PathBuf> {
+     let cwd = env::current_dir()?;
+     Ok(cwd.join(path.as_ref()))
+ }
++
++#[cfg(test)]
++mod ltx_tests {
++    use super::stays_inside;
++
++    #[test]
++    fn names_inside() {
++        for name in ["a.tex", "./a.tex", "a/b.tex", "a//b.tex", "a\\b.tex", ".a", "a..b", "a b/c.tex", ""] {
++            assert!(stays_inside(name), "{name}");
++        }
++    }
++
++    #[test]
++    fn names_outside() {
++        for name in [
++            "..", "../a", "a/../../b", "..\\a", "a\\..\\..\\b", ".. /a", ".../a", "a/. ./b", " ../a", "/a", "\\a",
++            "\\\\server\\share\\a", "\\\\?\\C:\\a", "//server/share/a", "C:\\a", "C:a", "a.txt:stream", "a\0b",
++        ] {
++            assert!(!stays_inside(name), "{name}");
++        }
++    }
++}
+diff --git a/src/driver.rs b/src/driver.rs
+index d233b6a..18fff03 100644
+--- a/src/driver.rs
++++ b/src/driver.rs
+@@ -277,6 +277,14 @@ impl BridgeState {
+         tool: &ExternalToolPass,
+         status: &mut dyn StatusBackend,
+     ) -> Result<()> {
++        // LTX patch: no other program is ever started for a document.
++        if !tool.argv.is_empty() {
++            return Err(Error::msg(format!(
++                "the program `{}` is not available here (for biblatex use the option backend=bibtex)",
++                tool.argv[0]
++            )));
++        }
++
+         status.note_highlighted("Running external tool ", &tool.argv[0], " ...");
+ 
+         // Process the command arguments. Filenames appearing in the arguments
+@@ -1641,6 +1649,11 @@ impl ProcessingSession {
+                 continue;
+             }
+ 
++            // LTX patch: a document writes only below the output folder.
++            if !tectonic_io_base::filesystem::stays_inside(name) {
++                return Err(Error::msg("the document writes a file outside the project"));
++            }
++
+             let real_path = root.join(name);
+             let byte_len = Byte::from_u128(file.data.len() as u128).unwrap();
+             status.note_highlighted(
