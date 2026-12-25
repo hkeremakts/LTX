@@ -873,6 +873,82 @@ public sealed class ClaudeToolsTests : IAsyncLifetime
 
     // Changes since the last build
 
+    [Theory]
+    [InlineData("rename")]
+    [InlineData("move")]
+    [InlineData("restore")]
+    [InlineData("main file")]
+    public async Task Read_errors_counts_a_change_of_the_tree_as_changed_since(string change)
+    {
+        var file = Add("a.tex", "abc");
+        var deleted = Add("old.tex", "");
+        Store.Delete(deleted.Id);
+        _app.Clock.Advance(TimeSpan.FromMinutes(1));
+        await Tool("build_pdf");
+        _app.Clock.Advance(TimeSpan.FromMinutes(2));
+
+        switch (change)
+        {
+            case "rename":
+                Store.Move(file.Id, "b.tex");
+                break;
+            case "move":
+                Store.Move(file.Id, "chapters/a.tex");
+                break;
+            case "restore":
+                Store.Restore(deleted.Id);
+                break;
+            default:
+                Store.SetMainFile(_project, file.Id);
+                break;
+        }
+
+        var answer = await Tool("read_errors");
+
+        Assert.StartsWith(
+            "Last build 2 minutes ago. Files changed since, so build again.\nBuilt in ", answer.Text);
+    }
+
+    [Fact]
+    public async Task Read_errors_counts_a_rename_made_while_the_build_ran()
+    {
+        var file = Add("a.tex", "abc");
+        _fake.SucceedWhenReleased();
+        var call = Tool("build_pdf");
+        await UntilRuns(1);
+        _app.Clock.Advance(TimeSpan.FromSeconds(5));
+        Store.Move(file.Id, "b.tex");
+        _app.Clock.Advance(TimeSpan.FromSeconds(5));
+        _fake.Release();
+        await call;
+
+        var answer = await Tool("read_errors");
+
+        Assert.StartsWith(
+            "Last build less than a minute ago. Files changed since, so build again.\n", answer.Text);
+    }
+
+    [Fact]
+    public async Task Read_errors_counts_no_change_before_the_build_none_elsewhere_and_not_the_same_main_file()
+    {
+        var file = Add("a.tex", "abc");
+        var other = Store.CreateProject("Other").Id;
+        var elsewhere = Store.CreateText(other, "x.tex", "");
+        Store.Move(file.Id, "b.tex");
+        Store.SetMainFile(_project, file.Id);
+        _app.Clock.Advance(TimeSpan.FromMinutes(1));
+        await Tool("build_pdf");
+        _app.Clock.Advance(TimeSpan.FromMinutes(2));
+
+        Store.SetMainFile(_project, file.Id);
+        Store.Move(elsewhere.Id, "y.tex");
+        Store.SetMainFile(other, elsewhere.Id);
+
+        var answer = await Tool("read_errors");
+
+        Assert.StartsWith("Last build 2 minutes ago. No files changed since.\n", answer.Text);
+    }
+
     [Fact]
     public async Task A_change_made_while_the_build_ran_counts_as_changed_since()
     {

@@ -136,13 +136,13 @@ public sealed class LiveHubTests : IAsyncLifetime
     private static bool IsPeople(JsonElement message) =>
         message.GetProperty("type").GetString() == "people";
 
-    private async Task<Peer> Connect(string? project = null)
+    private async Task<Peer> Connect(string? project = null, string? token = null)
     {
         var sockets = _app.Server.CreateWebSocketClient();
         sockets.ConfigureRequest = request =>
         {
             request.Headers.Origin = "http://localhost";
-            request.Headers.Cookie = $"{Auth.CookieName}={_token}";
+            request.Headers.Cookie = $"{Auth.CookieName}={token ?? _token}";
         };
         using var timeout = new CancellationTokenSource(Patience);
         var socket = await sockets.ConnectAsync(
@@ -930,19 +930,30 @@ public sealed class LiveHubTests : IAsyncLifetime
         }
         catch (OperationCanceledException)
         {
-            Assert.Fail("The server did not close a connection that was silent for 60 seconds.");
+            Assert.Fail("The server did not close a connection that was silent for 150 seconds.");
         }
     }
 
     [Fact]
-    public async Task Connection_that_sends_nothing_for_60_seconds_is_closed()
+    public async Task Connection_that_sends_nothing_for_150_seconds_is_closed()
     {
         var peer = await Join("Ayşe");
         await peer.NothingElse();
 
-        _app.Clock.Advance(TimeSpan.FromSeconds(61));
+        _app.Clock.Advance(TimeSpan.FromSeconds(151));
 
         await ClosedByTheServer(peer);
+    }
+
+    [Fact]
+    public async Task Connection_of_a_hidden_tab_that_is_silent_for_149_seconds_stays_open()
+    {
+        var peer = await Join("Ayşe");
+        await peer.NothingElse();
+
+        _app.Clock.Advance(TimeSpan.FromSeconds(149));
+
+        await peer.NothingElse();
     }
 
     [Fact]
@@ -954,7 +965,7 @@ public sealed class LiveHubTests : IAsyncLifetime
         // The server may still be setting the connection up, so time goes on until it closes.
         for (var i = 0; i < 20 && !closed.IsCompleted; i++)
         {
-            _app.Clock.Advance(TimeSpan.FromSeconds(61));
+            _app.Clock.Advance(TimeSpan.FromSeconds(151));
             await Task.WhenAny(closed, Task.Delay(200));
         }
 
@@ -962,14 +973,14 @@ public sealed class LiveHubTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Every_message_gives_a_connection_another_60_seconds()
+    public async Task Every_message_gives_a_connection_another_150_seconds()
     {
         var peer = await Join("Ayşe");
         await peer.NothingElse();
 
         for (var i = 0; i < 3; i++)
         {
-            _app.Clock.Advance(TimeSpan.FromSeconds(59));
+            _app.Clock.Advance(TimeSpan.FromSeconds(149));
             await peer.NothingElse();
         }
     }
@@ -980,9 +991,9 @@ public sealed class LiveHubTests : IAsyncLifetime
         var silent = await Join("Ayşe");
         await silent.NothingElse();
         var other = await Join("Ali");
-        _app.Clock.Advance(TimeSpan.FromSeconds(30));
+        _app.Clock.Advance(TimeSpan.FromSeconds(75));
         await other.NothingElse();
-        _app.Clock.Advance(TimeSpan.FromSeconds(31));
+        _app.Clock.Advance(TimeSpan.FromSeconds(76));
         await ClosedByTheServer(silent);
         var hub = _app.Services.GetRequiredService<LiveHub>();
         await Until(() => hub.People(_project).Count == 1, "The silent connection is still listed.");
@@ -991,5 +1002,150 @@ public sealed class LiveHubTests : IAsyncLifetime
         await back.Send(new { type = "hello", name = "Ayşe" });
 
         Assert.Equal("Ayşe", Text(await back.Expect("welcome"), "name"));
+    }
+
+    // Signing out ends the open connections
+
+    /// <summary>Fails unless the server closes with PolicyViolation and sends nothing before that.</summary>
+    private static async Task ClosedForSignOut(Peer peer)
+    {
+        try
+        {
+            var message = await peer.Next();
+            Assert.True(message is null, $"An ended session still got {message?.GetRawText()}");
+        }
+        catch (OperationCanceledException)
+        {
+            Assert.Fail("The connection of the ended session was not closed.");
+        }
+
+        Assert.Equal(WebSocketCloseStatus.PolicyViolation, peer.Socket.CloseStatus);
+    }
+
+    private async Task SignOut() =>
+        (await _app.NoCookies().SendWithCookie(HttpMethod.Post, "/api/logout", _token)).EnsureSuccessStatusCode();
+
+    private string Hash => Auth.HashToken(_token);
+
+    private object Message(string type) => type switch
+    {
+        "ping" => new { type = "ping" },
+        "open" => new { type = "open", item = _file },
+        _ => Push(_file, 0, """[3,[0,"x"]]"""),
+    };
+
+    [Fact]
+    public async Task Signing_out_closes_both_tabs_of_that_session_at_once()
+    {
+        var first = await JoinAndOpen("Ayşe");
+        var second = await Join("Ali");
+
+        await SignOut();
+
+        await ClosedForSignOut(first);
+        await ClosedForSignOut(second);
+    }
+
+    [Fact]
+    public async Task Signing_out_leaves_other_sessions_connected()
+    {
+        var token = (await _app.NoCookies().Login(_app.Password)).Token();
+        var leaving = await Join("Ayşe");
+        var staying = await Connect(token: token);
+        await staying.Send(new { type = "hello", name = "Ali" });
+        await staying.Expect("welcome");
+        await staying.Expect("tree");
+        await staying.Send(new { type = "open", item = _file });
+        await staying.Expect("doc");
+
+        await SignOut();
+
+        await ClosedForSignOut(leaving);
+        await staying.NothingElse();
+        await staying.Send(Message("push"));
+        await staying.Expect("updates");
+        Assert.Equal("abcx", Docs.Read(_file).Text);
+    }
+
+    [Theory]
+    [InlineData("sign-out", "ping")]
+    [InlineData("sign-out", "open")]
+    [InlineData("sign-out", "push")]
+    [InlineData("password change", "ping")]
+    [InlineData("password change", "push")]
+    [InlineData("expiry", "ping")]
+    [InlineData("expiry", "open")]
+    [InlineData("expiry", "push")]
+    public async Task Session_ended_without_an_event_closes_at_the_next_message(string end, string next)
+    {
+        var peer = await JoinAndOpen("Ayşe");
+
+        // Straight into the database, as another process does it.
+        _app.Sql(end switch
+        {
+            "sign-out" => $"DELETE FROM sessions WHERE hash = '{Hash}'",
+            "password change" => $"UPDATE sessions SET ended_at = {_app.Now()} WHERE hash = '{Hash}'",
+            _ => $"UPDATE sessions SET used_at = {_app.Now() - (long)TimeSpan.FromDays(91).TotalMilliseconds}",
+        });
+        await peer.Send(Message(next));
+
+        await ClosedForSignOut(peer);
+        Assert.Equal("abc", Docs.Read(_file).Text);
+    }
+
+    [Theory]
+    [InlineData("ping")]
+    [InlineData("open")]
+    [InlineData("push")]
+    public async Task Messages_of_a_connection_do_not_use_up_the_renewal_of_the_cookie(string type)
+    {
+        var peer = await JoinAndOpen("Ayşe");
+        _app.Sql($"UPDATE sessions SET used_at = {_app.Now() - (long)TimeSpan.FromDays(2).TotalMilliseconds}");
+
+        await peer.Send(Message(type));
+        Assert.NotNull(await peer.Next());
+
+        var response = await _app.NoCookies().SendWithCookie(HttpMethod.Get, "/api/session", _token);
+        Assert.True(
+            response.SessionCookie() is not null,
+            "The next request must still send the cookie again: a WebSocket message must not write used_at.");
+    }
+
+    [Fact]
+    public async Task Nothing_is_stored_after_a_sign_out_that_arrives_among_pushes()
+    {
+        var peer = await JoinAndOpen("Ayşe");
+        var auth = _app.Services.GetRequiredService<Auth>();
+        var sending = Task.Run(async () =>
+        {
+            try
+            {
+                for (var i = 0; i < 300; i++)
+                {
+                    await peer.Send(Push(_file, i, $$"""[{{3 + i}},[0,"x"]]"""));
+                }
+            }
+            catch (Exception closed) when (closed is WebSocketException or IOException or OperationCanceledException
+                or ObjectDisposedException or InvalidOperationException)
+            {
+                // The server has closed in the meantime.
+            }
+        });
+        await Until(() => Docs.Read(_file).Version >= 5, "The pushes were not stored.");
+
+        auth.Logout(_token);
+        var stored = Docs.Read(_file).Version;
+
+        try
+        {
+            Assert.Equal(WebSocketCloseStatus.PolicyViolation, await peer.Closed());
+        }
+        catch (OperationCanceledException)
+        {
+            Assert.Fail("The connection was not closed after the sign-out.");
+        }
+
+        await sending;
+        Assert.Equal(stored, Docs.Read(_file).Version);
     }
 }

@@ -123,7 +123,7 @@ public sealed class TectonicTests : IDisposable
 
         var run = await Run();
 
-        Assert.Equal("size", run.Stopped);
+        Assert.Equal("memory", run.Stopped);
     }
 
     [Fact]

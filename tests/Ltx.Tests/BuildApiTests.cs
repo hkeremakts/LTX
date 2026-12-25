@@ -200,6 +200,48 @@ public sealed class BuildApiTests : IDisposable
         Assert.Equal("Ayşe", done.GetProperty("result").GetProperty("by").GetString());
     }
 
+    [Fact]
+    public async Task Browsers_hear_the_end_of_a_build_whose_result_cannot_be_stored()
+    {
+        var client = _app.LoggedInClient();
+        var token = (await _app.NoCookies().Login(_app.Password)).Token();
+        var project = Store.CreateProject("Paper").Id;
+        using var socket = await Join(token, project);
+        _app.Sql(
+            "CREATE TRIGGER no_result BEFORE INSERT ON settings WHEN NEW.key LIKE 'build:%' "
+            + "BEGIN SELECT RAISE(ABORT, 'no room'); END");
+
+        var response = await Build(client, project);
+
+        Assert.True(response.IsSuccessStatusCode, $"The build must still answer, not {(int)response.StatusCode}.");
+        Assert.Equal("running", (await Next(socket, "build")).GetProperty("state").GetString());
+        var done = await Next(socket, "build");
+        Assert.Equal("done", done.GetProperty("state").GetString());
+        Assert.True(done.GetProperty("result").GetProperty("ok").GetBoolean());
+        Assert.Contains(_app.Logged, line => line.Contains("no room", StringComparison.Ordinal));
+    }
+
+    /// <summary>A body of exactly this many bytes, with a good name.</summary>
+    private static string BodyOf(int bytes)
+    {
+        const string start = "{\"name\":\"Ali\",\"more\":\"";
+        const string end = "\"}";
+        return start + new string('a', bytes - start.Length - end.Length) + end;
+    }
+
+    [Fact]
+    public async Task Build_takes_a_body_of_64_KB_and_not_one_byte_more()
+    {
+        var client = _app.LoggedInClient();
+        var address = $"/api/projects/{Store.CreateProject("Paper").Id}/build";
+
+        var tooLong = await client.PostText(address, BodyOf((64 * 1024) + 1));
+
+        await Web.AssertError(tooLong, HttpStatusCode.BadRequest, "bad_request", Messages.BadRequest);
+        Assert.Empty(_fake.Calls);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostText(address, BodyOf(64 * 1024))).StatusCode);
+    }
+
     /// <summary>A socket that has said hello and read welcome, tree and the list of people.</summary>
     private async Task<WebSocket> Join(string token, string project)
     {

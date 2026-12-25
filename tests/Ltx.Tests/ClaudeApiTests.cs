@@ -126,4 +126,22 @@ public sealed class ClaudeApiTests : IDisposable
 
         Assert.DoesNotContain(_app.Logged, line => line.Contains(key[4..], StringComparison.Ordinal));
     }
+
+    [Fact]
+    public async Task A_key_is_made_from_a_body_of_64_KB_and_not_one_byte_more()
+    {
+        var client = _app.LoggedInClient();
+        static string BodyOf(int bytes)
+        {
+            const string start = "{\"name\":\"Ali\",\"more\":\"";
+            const string end = "\"}";
+            return start + new string('a', bytes - start.Length - end.Length) + end;
+        }
+
+        var tooLong = await client.PostText("/api/claude", BodyOf((64 * 1024) + 1));
+
+        await Web.AssertError(tooLong, HttpStatusCode.BadRequest, "bad_request", Messages.BadRequest);
+        Assert.Empty(await List(client));
+        Assert.Equal(HttpStatusCode.OK, (await client.PostText("/api/claude", BodyOf(64 * 1024))).StatusCode);
+    }
 }

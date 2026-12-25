@@ -339,6 +339,28 @@ public sealed class FileStoreTests : IDisposable
     }
 
     [Fact]
+    public void New_text_may_fill_the_project_to_300_MB_and_not_one_byte_more()
+    {
+        LeaveRoom(10);
+
+        Fails("too_large", ProjectTooLarge, () => _store.CreateText(_project, "new/a.txt", new string('a', 11)));
+        Fails("too_large", ProjectTooLarge, () => _store.CreateText(_project, "new/a.txt", "ğğğğğğ")); // 12 bytes
+        Assert.Equal(["CLAUDE.md", "main.tex"], Paths());
+
+        _store.CreateText(_project, "a.txt", new string('a', 10));
+    }
+
+    [Fact]
+    public void New_text_counts_deleted_files_for_the_project_size()
+    {
+        var item = Upload("a.bin", new byte[10]);
+        _store.Delete(item.Id);
+        LeaveRoom(5);
+
+        Fails("too_large", ProjectTooLarge, () => _store.CreateText(_project, "b.txt", "abcdef"));
+    }
+
+    [Fact]
     public void Replace_that_passes_the_project_limit_keeps_the_old_file()
     {
         var old = Upload("a.bin", new byte[10]);

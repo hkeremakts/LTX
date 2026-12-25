@@ -296,6 +296,7 @@ public sealed class BuilderTests : IDisposable
     [Theory]
     [InlineData("time", "The build took too long and was stopped.")]
     [InlineData("size", "The build wrote too much and was stopped.")]
+    [InlineData("memory", "The build needed too much memory and was stopped.")]
     public void Stopped_build_says_why(string stopped, string message) =>
         Assert.Equal(new Problem("error", null, null, message), Builder.StoppedProblem(stopped));
 

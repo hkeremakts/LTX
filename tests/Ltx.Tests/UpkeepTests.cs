@@ -805,7 +805,33 @@ public sealed class UpkeepTests : IDisposable
     [InlineData("ltx.db-wal")]
     [InlineData("ltx.db-shm")]
     [InlineData("App_Data/ltx-data.txt")]
-    public void README_says_how_to_download_and_put_back_a_backup(string expected)
+    public void README_says_how_to_download_and_put_back_a_backup(string expected) =>
+        Assert.Contains(expected, Readme(), StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData("LaTeX")]
+    [InlineData("Plesk")]
+    [InlineData("`main`")]
+    [InlineData("tools/new-setup-code.sh")]
+    [InlineData("tools/setup.sh")]
+    [InlineData("dotnet build Ltx.slnx")]
+    [InlineData("dotnet test Ltx.slnx")]
+    [InlineData("dotnet format Ltx.slnx --verify-no-changes")]
+    [InlineData("node --test \"tests/js/*.test.mjs\"")]
+    [InlineData("`dev`")]
+    [InlineData("](tools/tectonic/README.md)")]
+    [InlineData("biber")]
+    [InlineData("fonts")]
+    [InlineData("The password and the Claude keys of that day are back, so change the password.")]
+    [InlineData("Everybody reloads the page.")]
+    public void README_says_what_LTX_is_how_it_is_set_up_and_worked_on(string expected) =>
+        Assert.Contains(expected, Readme(), StringComparison.Ordinal);
+
+    [Fact]
+    public void README_no_longer_says_work_in_progress() =>
+        Assert.DoesNotContain("Work in progress", Readme(), StringComparison.OrdinalIgnoreCase);
+
+    private static string Readme()
     {
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(folder.FullName, "Ltx.slnx")))
@@ -813,6 +839,6 @@ public sealed class UpkeepTests : IDisposable
             folder = folder.Parent!;
         }
 
-        Assert.Contains(expected, File.ReadAllText(Path.Combine(folder.FullName, "README.md")), StringComparison.Ordinal);
+        return File.ReadAllText(Path.Combine(folder.FullName, "README.md"));
     }
 }

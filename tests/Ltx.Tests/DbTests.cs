@@ -36,7 +36,7 @@ public sealed class DbTests : IDisposable
         foreach (var connection in new[] { first, second })
         {
             Assert.Equal("wal", Scalar(connection, "PRAGMA journal_mode"));
-            Assert.Equal(1L, Scalar(connection, "PRAGMA synchronous"));
+            Assert.Equal(2L, Scalar(connection, "PRAGMA synchronous")); // FULL
             Assert.Equal(1L, Scalar(connection, "PRAGMA foreign_keys"));
             Assert.Equal(5, connection.DefaultTimeout);
         }
