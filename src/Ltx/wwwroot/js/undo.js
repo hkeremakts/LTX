@@ -136,12 +136,17 @@ function restoredDeletions(passages, before, following) {
 
       const near = [];
       for (let i = lowerBound(high, fromA); i < removed.length && low[i] <= toA; i++) {
-        if (removed[i].found === 0) {
-          near.push(removed[i]);
-        }
+        near.push(removed[i]);
       }
 
-      const found = partsOf(inserted.toString(), near);
+      // Passages still missing come first: equal deletions at one place each need their own copy.
+      // A further copy of text that is back counts too, because the earlier one may be deleted.
+      const piece = inserted.toString();
+      let found = partsOf(piece, near.filter((one) => one.found === 0));
+      if (found.length === 0) {
+        found = partsOf(piece, near.sort((a, b) => a.found - b.found));
+      }
+
       if (found.length > 0) {
         for (const one of found) {
           one.found++;

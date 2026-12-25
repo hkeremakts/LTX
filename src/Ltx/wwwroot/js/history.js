@@ -126,6 +126,7 @@ async function select(revision) {
   selected = null;
   dropPreview();
   note("");
+  showList();
   showButtons();
   const { fromVersion: version, toVersion: to } = revision;
   let texts;
@@ -239,8 +240,17 @@ async function goBack(id, revision) {
 async function act(action) {
   const id = item;
   const revision = selected;
+  if (busy || !revision) {
+    return;
+  }
+
   const file = target(id);
-  if (busy || !revision || !file || (file.shared && !window.confirm("Others have this file open. Go on?"))) {
+  if (!file) {
+    note("This file cannot be changed now.");
+    return;
+  }
+
+  if (file.shared && !window.confirm("Others have this file open. Go on?")) {
     return;
   }
 
