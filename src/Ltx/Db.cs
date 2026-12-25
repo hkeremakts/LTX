@@ -22,6 +22,9 @@ public sealed class Db(AppPaths paths)
         CREATE TABLE snapshots(item_id TEXT NOT NULL REFERENCES items(id), version INTEGER NOT NULL, text TEXT NOT NULL,
           PRIMARY KEY(item_id, version));
         """,
+        """
+        CREATE TABLE blobs(item_id TEXT PRIMARY KEY REFERENCES items(id), data BLOB NOT NULL);
+        """,
     ];
 
     private readonly Lock _gate = new();

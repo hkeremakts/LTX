@@ -1,6 +1,7 @@
 // The tree of one project, the read-only view of a file, and the dialogs.
 import { get, post } from "./api.js";
 import { buildTree } from "./tree-model.js";
+import { startUpload } from "./upload.js";
 
 const element = (id) => document.getElementById(id);
 const closed = new Set(); // folders the user has closed
@@ -104,6 +105,7 @@ export async function openProject(id) {
     closed.clear();
     element("project-name").textContent = "";
     element("tree").replaceChildren();
+    element("download-zip").href = `api/projects/${encodeURIComponent(id)}/zip`;
     await showFile();
   }
 
@@ -175,12 +177,46 @@ function row({ item, name, children }) {
     label.setAttribute("aria-current", String(item.id === selected));
   }
 
-  const node = create("li", {}, create("div", { className: "row" }, label, menu(item, name)));
+  const line = create("div", { className: "row" }, label, menu(item, name));
+  if (folder) {
+    takeDrops(line, item);
+  }
+
+  const node = create("li", {}, line);
   if (open) {
     node.append(create("ul", {}, ...children.map(row)));
   }
 
   return node;
+}
+
+// Files that are dropped on the row of a folder are uploaded into it.
+function takeDrops(line, folder) {
+  line.addEventListener("dragover", (event) => {
+    if (event.dataTransfer.types.includes("Files")) {
+      event.preventDefault();
+      line.classList.add("drop");
+    }
+  });
+  line.addEventListener("dragleave", (event) => {
+    if (!line.contains(event.relatedTarget)) {
+      line.classList.remove("drop");
+    }
+  });
+  line.addEventListener("drop", (event) => {
+    event.preventDefault();
+    line.classList.remove("drop");
+    startUpload(projectId, folder.path, [...event.dataTransfer.files], loadTree);
+  });
+}
+
+// Asks for files and uploads them into a folder, "" for the top of the project.
+function chooseFiles(folder) {
+  const input = element("upload-input");
+  const id = projectId;
+  input.value = ""; // so that the same files can be chosen again
+  input.onchange = () => startUpload(id, folder, [...input.files], loadTree);
+  input.click();
 }
 
 function toggle(item) {
@@ -198,15 +234,33 @@ async function choose(item) {
   await showFile();
 }
 
-// Text files are shown read-only for now.
+// Text files are shown read-only for now, images as a preview.
 async function showFile() {
   const item = items.find((one) => one.id === selected);
   const viewer = element("viewer");
   const title = element("file-title");
+  const preview = element("preview");
+  const image = item?.kind === "binary" && /\.(png|jpe?g|gif|webp)$/i.test(item.path);
+  preview.hidden = !image;
+  if (image) {
+    const source = `api/items/${item.id}/content`;
+    preview.alt = item.path;
+    if (preview.getAttribute("src") !== source) {
+      preview.src = source;
+    }
+  } else {
+    preview.removeAttribute("src");
+  }
+
   if (!item || item.kind !== "text") {
     viewer.hidden = true;
     viewer.value = "";
-    title.textContent = item ? `${item.path} cannot be shown.` : "Choose a file in the column Files.";
+    if (image) {
+      title.textContent = item.path;
+    } else {
+      title.textContent = item ? `${item.path} cannot be shown.` : "Choose a file in the column Files.";
+    }
+
     return;
   }
 
@@ -243,7 +297,11 @@ function menu(item, name) {
   });
   const main = entry("Set as main file", () => setMain(item));
   main.disabled = !(item.kind === "text" && !item.path.includes("/") && item.path.toLowerCase().endsWith(".tex"));
+  const transfer = item.kind === "folder"
+    ? entry("Upload", () => chooseFiles(item.path))
+    : create("a", { href: `api/items/${item.id}/content?download=1`, download: "", textContent: "Download" });
   details.append(summary, create("div", { className: "menu-items" },
+    transfer,
     entry("Rename", () => rename(item, name)),
     entry("Move", () => move(item)),
     entry("Delete", () => remove(item)),
@@ -328,6 +386,7 @@ function createItem(kind, title) {
 export function initTree() {
   element("new-file").addEventListener("click", () => createItem("text", "New file"));
   element("new-folder").addEventListener("click", () => createItem("folder", "New folder"));
+  element("upload").addEventListener("click", () => chooseFiles(""));
   element("deleted-files").addEventListener("click", () => {
     const id = encodeURIComponent(projectId);
     showDeleted(

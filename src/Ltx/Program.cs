@@ -21,6 +21,7 @@ try
     Security.Use(app);
     AuthApi.Map(app);
     ProjectApi.Map(app);
+    FileApi.Map(app);
     app.Services.GetRequiredService<Startup>().Run();
     app.Run();
 }

@@ -140,6 +140,18 @@ dialog h2 { margin: 0; font-size: 18px; }
   border-radius: 6px;
 }
 #file-title { overflow-wrap: anywhere; }
+#preview { display: block; max-width: 100%; }
+
+.buttons a, .menu-items a[download] {
+  background: var(--panel);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  text-decoration: none;
+}
+.buttons a { padding: 4px 12px; }
+.row.drop { outline: 2px dashed var(--accent); outline-offset: -2px; }
+#upload-list { max-height: 50vh; overflow: auto; overflow-wrap: anywhere; }
 
 @media (max-width: 899px) {
   .panes { display: flex; }

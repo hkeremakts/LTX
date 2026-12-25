@@ -18,13 +18,16 @@ public sealed class StoreException(string code, string message) : Exception(mess
 }
 
 /// <summary>
-/// Projects, folders and text files in the database. Deleting only marks rows. Every change is
+/// Projects, folders and files in the database. Deleting only marks rows. Every change is
 /// one BEGIN IMMEDIATE transaction, so writers take turns and a failed change leaves no trace.
 /// </summary>
 public sealed class ProjectStore(Db db, TimeProvider clock)
 {
+    public const long MaxFileBytes = 20 * 1024 * 1024;
+    public const long MaxProjectBytes = 300L * 1024 * 1024;
+
+    internal const int LongestText = 2_000_000;
     private const int MostItems = 2000;
-    private const int LongestText = 2_000_000;
 
     private const string MainTex = """
         \documentclass{article}
@@ -243,17 +246,10 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
         {
             var item = LivingItem(connection, itemId);
             var key = ItemPath.Key(item.Path);
-            var now = Now();
             var inside = LivingItems(connection, item.ProjectId)
                 .Where(pair => IsBelow(pair.Key, key))
                 .Select(pair => pair.Value);
-            foreach (var one in inside.Prepend(item))
-            {
-                Execute(
-                    connection,
-                    "UPDATE items SET deleted_at = $now, deleted_with = $top WHERE id = $id",
-                    ("$now", now), ("$top", itemId), ("$id", one.Id));
-            }
+            MarkDeleted(connection, itemId, inside.Prepend(item));
 
             return item.ProjectId;
         });
@@ -333,12 +329,145 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
             throw BadRequest();
         }
 
-        return Query(
-            connection,
-            "SELECT text FROM snapshots WHERE item_id = $id ORDER BY version DESC LIMIT 1",
-            row => row.GetString(0),
-            ("$id", itemId)).Single();
+        return TextOf(connection, itemId);
     });
+
+    public Item CreateBinary(string projectId, string path, byte[] data)
+    {
+        var clean = ItemPath.Clean(path);
+        CheckFileSize(data);
+        return AddFile(projectId, clean, data, null, replace: false);
+    }
+
+    /// <summary>Stores a file from outside, as text if it is one. Replacing deletes the old file.</summary>
+    public Item Upload(string projectId, string path, byte[] data, bool replace)
+    {
+        var clean = ItemPath.Clean(path);
+        CheckFileSize(data);
+        return AddFile(projectId, clean, data, FileKind.TryText(clean, data, out var text) ? text : null, replace);
+    }
+
+    public byte[] ReadBytes(string itemId) => Read(connection =>
+    {
+        if (LivingItem(connection, itemId).Kind != "binary")
+        {
+            throw BadRequest();
+        }
+
+        return BytesOf(connection, itemId);
+    });
+
+    /// <summary>
+    /// Hands every living item of a project to the action, with its bytes unless it is a folder,
+    /// all from one view of the data and one file at a time. Returns the name of the project.
+    /// </summary>
+    internal string Export(string projectId, Action<IReadOnlyList<Item>, Item, byte[]?> add) => Read(connection =>
+    {
+        var project = LivingProject(connection, projectId);
+        var items = LivingItems(connection, projectId).Values
+            .OrderBy(item => item.Path, StringComparer.Ordinal)
+            .ToList();
+        foreach (var item in items)
+        {
+            add(items, item, item.Kind switch
+            {
+                "text" => Encoding.UTF8.GetBytes(TextOf(connection, item.Id)),
+                "binary" => BytesOf(connection, item.Id),
+                _ => null,
+            });
+        }
+
+        return project.Name;
+    });
+
+    internal static StoreException FileTooLarge() => new("too_large", "A file can have at most 20 MB.");
+
+    /// <summary>The text with "\n" as the only line ending.</summary>
+    internal static string NormalizeLines(string text) =>
+        text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+
+    /// <summary>A text file if there is a text, otherwise a binary file with the data.</summary>
+    private Item AddFile(string projectId, string clean, byte[] data, string? text, bool replace)
+    {
+        var created = Write(connection =>
+        {
+            LivingProject(connection, projectId);
+            var living = LivingItems(connection, projectId);
+            var (parent, name, missing) = Parents(living, clean);
+            var target = parent + name;
+            // A replaced file no longer counts as an item. A folder is never replaced.
+            if (living.Remove(ItemPath.Key(target), out var old) && (!replace || old.Kind == "folder"))
+            {
+                throw Taken();
+            }
+
+            CheckCount(living.Count + missing.Count + 1);
+            // Deleted files count too, because they still use the disk.
+            var used = Query(
+                connection,
+                "SELECT COALESCE(SUM(size), 0) FROM items WHERE project_id = $project",
+                row => row.GetInt64(0),
+                ("$project", projectId)).Single();
+            var size = text is null ? data.Length : Encoding.UTF8.GetByteCount(text);
+            if (used + size > MaxProjectBytes)
+            {
+                throw new StoreException(
+                    "too_large", "A project can hold at most 300 MB, deleted files included.");
+            }
+
+            if (old is not null)
+            {
+                MarkDeleted(connection, old.Id, [old]);
+            }
+
+            InsertFolders(connection, projectId, missing);
+            var id = text is null
+                ? InsertBinary(connection, projectId, target, data)
+                : InsertText(connection, projectId, target, text);
+            if (old is not null)
+            {
+                Execute(
+                    connection,
+                    "UPDATE projects SET main_file_id = $item WHERE id = $id AND main_file_id = $old",
+                    ("$item", id), ("$id", projectId), ("$old", old.Id));
+            }
+
+            return LivingItem(connection, id);
+        });
+        TreeChanged?.Invoke(projectId);
+        return created;
+    }
+
+    private void MarkDeleted(SqliteConnection connection, string top, IEnumerable<Item> items)
+    {
+        var now = Now();
+        foreach (var item in items)
+        {
+            Execute(
+                connection,
+                "UPDATE items SET deleted_at = $now, deleted_with = $top WHERE id = $id",
+                ("$now", now), ("$top", top), ("$id", item.Id));
+        }
+    }
+
+    private static string TextOf(SqliteConnection connection, string itemId) => Query(
+        connection,
+        "SELECT text FROM snapshots WHERE item_id = $id ORDER BY version DESC LIMIT 1",
+        row => row.GetString(0),
+        ("$id", itemId)).Single();
+
+    private static byte[] BytesOf(SqliteConnection connection, string itemId) => Query(
+        connection,
+        "SELECT data FROM blobs WHERE item_id = $id",
+        row => row.GetFieldValue<byte[]>(0),
+        ("$id", itemId)).Single();
+
+    private string InsertBinary(SqliteConnection connection, string projectId, string path, byte[] data)
+    {
+        var id = InsertItem(connection, projectId, path, "binary", data.Length);
+        Execute(connection, "INSERT INTO blobs(item_id, data) VALUES($id, $data)", ("$id", id), ("$data", data));
+        return id;
+    }
 
     /// <summary>Creates a text file, or a folder if there is no text.</summary>
     private Item Create(string projectId, string path, string? text)
@@ -429,13 +558,21 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
     /// <summary>The text as it is stored, with "\n" as the only line ending.</summary>
     private static string Lines(string text)
     {
-        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var lines = NormalizeLines(text);
         if (lines.Length > LongestText)
         {
             throw new StoreException("too_large", "A text can have at most 2,000,000 characters.");
         }
 
         return lines.Contains('\0') || !ItemPath.IsWellFormed(lines) ? throw BadRequest() : lines;
+    }
+
+    private static void CheckFileSize(byte[] data)
+    {
+        if (data.Length > MaxFileBytes)
+        {
+            throw FileTooLarge();
+        }
     }
 
     private static void CheckCount(int items)
