@@ -113,7 +113,8 @@ form button[type="submit"] { margin-top: 8px; }
   height: calc(100dvh - 44px);
 }
 
-#frame section { min-width: 0; overflow: auto; }
+/* Only the columns: the PDF viewer makes sections of its own. */
+#frame > section { min-width: 0; overflow: auto; }
 #files { background: var(--panel); }
 .border { background: var(--line); cursor: col-resize; touch-action: none; }
 .border:focus-visible { background: var(--accent); outline-offset: 0; }
@@ -166,6 +167,14 @@ dialog h2 { margin: 0; font-size: 18px; }
 .tok-invalid { color: var(--error); }
 #file-title { overflow-wrap: anywhere; }
 #preview { display: block; max-width: 100%; }
+
+.build-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+#build-state { color: var(--soft); }
+/* A long list scrolls, the code keeps most of the column. */
+.problems { flex: none; max-height: 30%; overflow: auto; margin: 8px 0 0; padding: 0; list-style: none; }
+.problems button { width: 100%; background: none; border-color: transparent; text-align: left; overflow-wrap: anywhere; }
+.problems .warning { color: var(--soft); }
+#code .cm-error-line { background: color-mix(in srgb, var(--error) 14%, transparent); }
 
 .buttons a, .menu-items a[download] {
   background: var(--panel);
@@ -223,11 +232,34 @@ dialog h2 { margin: 0; font-size: 18px; }
 }
 @keyframes person-name-fade { to { opacity: 0; visibility: hidden; } }
 
+#pdf { display: flex; flex-direction: column; }
+#pdf-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px; }
+#pdf-state { color: var(--soft); }
+#pdf-note { margin: 0; padding: 0 8px 8px; color: var(--error); }
+/* The viewer needs a container with an absolute position; this box gives it the rest of the column. */
+.pdf-box { flex: 1; min-height: 0; position: relative; }
+#pdf-view, .pdf-layer { position: absolute; inset: 0; }
+.pdf-layer { overflow: auto; }
+.pdf-loading { visibility: hidden; }
+/* The viewer adds the border of a page to its width. */
+#pdf-view .pdfViewer .page { box-sizing: content-box; }
+.pdf-message {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  background: var(--paper);
+}
+
 @media (max-width: 899px) {
   .panes { display: flex; }
   #frame { grid-template-columns: minmax(0, 1fr); }
-  #frame .border, #frame section { display: none; }
-  #frame[data-pane="files"] #files,
-  #frame[data-pane="pdf"] #pdf { display: block; }
-  #frame[data-pane="editor"] #editor { display: flex; }
+  #frame .border, #frame > section { display: none; }
+  #frame[data-pane="files"] #files { display: block; }
+  #frame[data-pane="editor"] #editor,
+  #frame[data-pane="pdf"] #pdf { display: flex; }
 }

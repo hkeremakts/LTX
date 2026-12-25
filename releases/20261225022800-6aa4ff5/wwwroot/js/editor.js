@@ -1,11 +1,12 @@
 // The editor of the open text file, and whether what was typed is saved.
 import {
-  Compartment, EditorState, EditorView, HighlightStyle, StreamLanguage, Transaction, bracketMatching, defaultKeymap,
-  drawSelection, highlightActiveLine, highlightActiveLineGutter, highlightSelectionMatches, highlightSpecialChars,
-  getSyncedVersion, history, historyKeymap, indentWithTab, keymap, lineNumbers, search, searchKeymap, stex,
-  syntaxHighlighting, tags,
+  Compartment, Decoration, EditorState, EditorView, HighlightStyle, StateEffect, StateField, StreamLanguage,
+  Transaction, bracketMatching, defaultKeymap, drawSelection, highlightActiveLine, highlightActiveLineGutter,
+  highlightSelectionMatches, highlightSpecialChars, getSyncedVersion, history, historyKeymap, indentWithTab, keymap,
+  lineNumbers, search, searchKeymap, stex, syntaxHighlighting, tags,
 } from "../lib/codemirror.js";
 import { post } from "./api.js";
+import { errorLines } from "./build.js";
 import { CursorSender, clearCursor, cursorExtension, cursorField, setCursor, toLocal } from "./cursors.js";
 import { FileSync } from "./sync.js";
 
@@ -37,6 +38,62 @@ let waiting = [];
 let cursors = null; // tells the others where the own cursor is, while online
 let others = []; // the other people of the project
 let following = null; // the connection whose cursor is to be scrolled to once it is known
+let problems = []; // of the last build of the project
+let jump = null; // { item, line } to go to once the text is here
+
+const setErrorLines = StateEffect.define();
+
+// The marks move with the text until the next build replaces them.
+const errorField = StateField.define({
+  create: () => Decoration.none,
+  update(marks, transaction) {
+    let next = marks.map(transaction.changes);
+    for (const effect of transaction.effects) {
+      if (effect.is(setErrorLines)) {
+        const { doc } = transaction.state;
+        next = Decoration.set(effect.value
+          .filter((line) => line <= doc.lines)
+          .map((line) => Decoration.line({ class: "cm-error-line" }).range(doc.line(line).from)));
+      }
+    }
+
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+function markErrors() {
+  if (file?.sync) {
+    view.dispatch({ effects: setErrorLines.of(errorLines(problems, file.path)) });
+  }
+}
+
+export function showProblems(list) {
+  problems = list;
+  markErrors();
+}
+
+// Puts the cursor on a line of a file that is shown, now or as soon as its text is here.
+export function goToLine(item, line) {
+  jump = { item, line };
+  jumpNow();
+}
+
+function jumpNow() {
+  if (!jump || !file?.sync || file.id !== jump.item) {
+    return;
+  }
+
+  const { doc } = view.state;
+  const { from } = doc.line(Math.min(Math.max(jump.line, 1), doc.lines));
+  jump = null;
+  view.dispatch({
+    selection: { anchor: from },
+    effects: EditorView.scrollIntoView(from, { y: "center" }),
+    userEvent: "select",
+  });
+  view.focus();
+}
 
 export const fileId = () => file?.id ?? null;
 
@@ -98,6 +155,7 @@ function drop() {
   file?.sync?.disconnected(); // stops its timer
   stopCursors();
   following = null;
+  jump = null;
   file = null;
   element("code").hidden = true;
   element("blocked").hidden = true;
@@ -118,6 +176,7 @@ export async function show(item) {
       file.path = item.path;
       if (file.sync) {
         view.dispatch({ effects: language.reconfigure(languageOf(item.path)) });
+        markErrors();
       }
     }
 
@@ -332,6 +391,7 @@ function load({ version, text }) {
       }),
       sync.extension(),
       cursorExtension(),
+      errorField,
     ],
   });
   if (view) {
@@ -343,6 +403,8 @@ function load({ version, text }) {
   file.sync = sync;
   element("code").hidden = false;
   startCursors();
+  markErrors();
+  jumpNow();
   settle();
 }
 

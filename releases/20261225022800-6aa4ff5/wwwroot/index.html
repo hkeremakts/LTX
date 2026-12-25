@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>LTX</title>
+  <link rel="stylesheet" href="lib/pdf_viewer.css">
   <link rel="stylesheet" href="app.css">
   <script type="module" src="js/app.js"></script>
 </head>
@@ -83,6 +84,11 @@
       <div class="border" data-border="files" role="separator" aria-orientation="vertical"
            aria-label="Width of the file column" tabindex="0"></div>
       <section id="editor" aria-label="Editor">
+        <div class="build-bar">
+          <button type="button" id="build">Build</button>
+          <a id="open-pdf" target="_blank" hidden>Open PDF</a>
+          <span id="build-state" role="status"></span>
+        </div>
         <p id="file-title">Choose a file in the column Files.</p>
         <div id="blocked" role="alert" hidden>
           <span id="blocked-text"></span>
@@ -92,10 +98,24 @@
         </div>
         <div id="code" hidden></div>
         <img id="preview" alt="" hidden>
+        <ul id="problems" class="problems" aria-label="Problems of the last build" hidden></ul>
       </section>
       <div class="border" data-border="pdf" role="separator" aria-orientation="vertical"
            aria-label="Width of the PDF column" tabindex="0"></div>
-      <section id="pdf" aria-label="PDF"></section>
+      <section id="pdf" aria-label="PDF">
+        <div id="pdf-toolbar">
+          <span id="pdf-page"></span> / <span id="pdf-pages"></span>
+          <button type="button" id="pdf-zoom-out" aria-label="Zoom out">−</button>
+          <button type="button" id="pdf-zoom-in" aria-label="Zoom in">+</button>
+          <button type="button" id="pdf-fit">Fit width</button>
+          <a id="pdf-download" download="document.pdf">Download</a>
+          <span id="pdf-state" role="status"></span>
+        </div>
+        <p id="pdf-note" hidden></p>
+        <div class="pdf-box">
+          <div id="pdf-view"></div>
+        </div>
+      </section>
     </main>
   </div>
 
