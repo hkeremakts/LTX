@@ -108,9 +108,13 @@ public static class FileApi
                         .ToHashSet(StringComparer.Ordinal);
                     if (data is not null)
                     {
-                        using var entry = zip.CreateEntry(item.Path).Open();
                         // The store only knows the snapshot of a text.
-                        entry.Write(item.Kind == "text" ? Encoding.UTF8.GetBytes(docs.Read(item.Id).Text) : data);
+                        var content = item.Kind == "text" ? LiveText(id, item.Id, store, docs) : data;
+                        if (content is not null)
+                        {
+                            using var entry = zip.CreateEntry(item.Path).Open();
+                            entry.Write(content);
+                        }
                     }
                     else if (!used.Contains(ItemPath.Key(item.Path)))
                     {
@@ -126,6 +130,23 @@ public static class FileApi
         {
             file.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// The text as it is now, or null if the file was deleted since the export began. A deleted
+    /// project fails the whole download.
+    /// </summary>
+    private static byte[]? LiveText(string projectId, string itemId, ProjectStore store, LiveDocs docs)
+    {
+        try
+        {
+            return Encoding.UTF8.GetBytes(docs.Read(itemId).Text);
+        }
+        catch (StoreException error) when (error.Code == "not_found")
+        {
+            store.GetProject(projectId);
+            return null;
         }
     }
 

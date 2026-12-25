@@ -193,6 +193,7 @@ export function receive(message) {
   if (refused) {
     block(message.type);
   } else if (!file.blocked) {
+    file.restoreFailed = false; // the server still takes the file
     const transaction = file.sync.receive(view.state, message);
     if (transaction) {
       view.dispatch(transaction);
@@ -206,7 +207,16 @@ const languageOf = (path) => (/\.(tex|sty|cls)$/i.test(path) ? StreamLanguage.de
 
 function load({ version, text }) {
   clientId ??= crypto.randomUUID();
-  const sync = new FileSync({ item: file.id, version, clientId, send: (message) => send(message) });
+  const sync = new FileSync({
+    item: file.id,
+    version,
+    clientId,
+    send: (message) => send(message),
+    tooLarge: () => {
+      block("rejected");
+      settle();
+    },
+  });
   const state = EditorState.create({
     doc: text,
     extensions: [
@@ -255,9 +265,16 @@ function block(reason) {
   file.blocked = reason;
   file.sync.disconnected();
   view.dispatch({ effects: readOnly.reconfigure(EditorState.readOnly.of(true)) });
-  element("blocked-text").textContent = reason === "closed"
-    ? "This file was deleted. Your text is still here."
-    : "This change could not be saved. Your text is still here.";
+  let text = "This change could not be saved. Your text is still here.";
+  if (reason === "closed") {
+    text = file.restoreFailed
+      ? "This file cannot be restored on its own, because its folder or project was deleted. "
+        + "Restore that first. Your text is still here."
+      : "This file was deleted. Your text is still here.";
+  }
+
+  file.restoreFailed = false;
+  element("blocked-text").textContent = text;
   element("restore").hidden = reason !== "closed";
   element("blocked").hidden = false;
 }
@@ -280,11 +297,14 @@ async function restore() {
   try {
     await post(`api/items/${current.id}/restore`);
   } catch (error) {
-    // Not found: someone else may have restored it, so the server is asked again below.
     if (error.code !== "not_found") {
       element("blocked-text").textContent = error.message;
       return;
     }
+
+    // Someone else may have restored it, so the server is asked again below. If it still
+    // says closed, the message tells that restoring did not work.
+    current.restoreFailed = true;
   } finally {
     button.disabled = false;
   }

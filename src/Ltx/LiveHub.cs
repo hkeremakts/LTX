@@ -269,16 +269,37 @@ public sealed class LiveHub
                     return false;
             }
         }
-        catch (Exception error) when (error is JsonException or InvalidOperationException)
+        catch (JsonException)
         {
             return false; // broken JSON, or a text with half of a surrogate pair
         }
     }
 
     private static string? Text(JsonElement message, string name) =>
-        message.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
+        Field(message, name, out var value) && value.ValueKind == JsonValueKind.String
+            ? Decode(value.GetString)
             : null;
+
+    private static bool Field(JsonElement message, string name, out JsonElement value)
+    {
+        var found = default(JsonElement);
+        var has = Decode(() => message.TryGetProperty(name, out found));
+        value = found;
+        return has;
+    }
+
+    /// <summary>Half of a surrogate pair is wrong input; elsewhere such an error is a fault.</summary>
+    private static T Decode<T>(Func<T> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (InvalidOperationException error)
+        {
+            throw new JsonException("A text cannot be decoded.", error);
+        }
+    }
 
     private static bool Version(JsonElement value, out long version)
     {
@@ -331,7 +352,7 @@ public sealed class LiveHub
         }
 
         long? since = null;
-        if (message.TryGetProperty("version", out var value))
+        if (Field(message, "version", out var value))
         {
             if (!Version(value, out var version))
             {
@@ -382,9 +403,9 @@ public sealed class LiveHub
     private bool Push(Connection connection, JsonElement message)
     {
         if (Text(message, "item") is not string itemId
-            || !message.TryGetProperty("version", out var value)
+            || !Field(message, "version", out var value)
             || !Version(value, out var version)
-            || !message.TryGetProperty("updates", out var list)
+            || !Field(message, "updates", out var list)
             || list.ValueKind != JsonValueKind.Array)
         {
             return false;
@@ -395,7 +416,7 @@ public sealed class LiveHub
         {
             if (one.ValueKind != JsonValueKind.Object
                 || Text(one, "clientId") is not string clientId
-                || !one.TryGetProperty("changes", out var changes))
+                || !Field(one, "changes", out var changes))
             {
                 return false;
             }

@@ -3,13 +3,16 @@ import { ChangeSet, collab, getSyncedVersion, receiveUpdates, sendableUpdates } 
 
 const wait = 100;
 const most = 500; // updates of one push
-const large = 1_000_000; // characters of JSON; a message may have 4 MB
+const longestMessage = 4 * 1024 * 1024; // bytes of UTF-8; the server closes above this
+
+const bytes = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
 
 export class FileSync {
   #item;
   #version;
   #clientId;
   #send;
+  #tooLarge;
   #state = null; // the newest one seen
   #timer = null;
   #pushing = false; // a push is on its way
@@ -17,11 +20,12 @@ export class FileSync {
   #connected = true;
   #reopening = false; // open was sent, the missing updates are not here yet
 
-  constructor({ item, version, clientId, send }) {
+  constructor({ item, version, clientId, send, tooLarge = () => {} }) {
     this.#item = item;
     this.#version = version;
     this.#clientId = clientId;
     this.#send = send;
+    this.#tooLarge = tooLarge; // one change does not fit in a message
   }
 
   extension() {
@@ -125,19 +129,25 @@ export class FileSync {
 
   #push() {
     this.#stopTimer();
-    const updates = [];
-    let size = 0;
+    const message = { type: "push", item: this.#item, version: getSyncedVersion(this.#state), updates: [] };
+    let size = bytes(message);
     for (const update of sendableUpdates(this.#state).slice(0, most)) {
-      const changes = update.changes.toJSON();
-      size += JSON.stringify(changes).length;
-      if (updates.length > 0 && size > large) {
+      const one = { clientId: update.clientID, changes: update.changes.toJSON() };
+      size += bytes(one) + 1; // and its comma
+      if (size > longestMessage) {
         break;
       }
 
-      updates.push({ clientId: update.clientID, changes });
+      message.updates.push(one);
+    }
+
+    // Sending it would only end the connection, again after every reconnect.
+    if (message.updates.length === 0) {
+      this.#tooLarge();
+      return;
     }
 
     this.#pushing = true;
-    this.#send({ type: "push", item: this.#item, version: getSyncedVersion(this.#state), updates });
+    this.#send(message);
   }
 }
