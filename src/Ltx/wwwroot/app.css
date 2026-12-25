@@ -238,6 +238,8 @@ dialog h2 { margin: 0; font-size: 18px; }
   white-space: nowrap;
   text-overflow: ellipsis;
   pointer-events: none;
+  /* A layer of its own. Drawn together with the text, a moved name could leave pieces behind. */
+  will-change: transform, opacity;
   animation: person-name-fade 0.4s 3s forwards;
 }
 @keyframes person-name-fade { to { opacity: 0; visibility: hidden; } }
