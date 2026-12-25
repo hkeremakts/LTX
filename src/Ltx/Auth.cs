@@ -30,6 +30,15 @@ public sealed class Auth(Db db, Attempts attempts, IConfiguration config, TimePr
     /// <summary>Raised after the password changed.</summary>
     public event Action? AllSignedOut;
 
+    /// <summary>Raised after a session was signed out.</summary>
+    public event Action? SignedOut;
+
+    /// <summary>
+    /// Held while sessions are ended, and by whoever checks a session and then stores something for it.
+    /// It is taken before the lock of a file and before the lock of LiveHub.
+    /// </summary>
+    internal Lock SessionGate { get; } = new();
+
     public static string NewToken() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
 
     public static string HashToken(string token) =>
@@ -180,8 +189,9 @@ public sealed class Auth(Db db, Attempts attempts, IConfiguration config, TimePr
 
         var replacement = Store(cleanNext);
         string fresh;
-        using (var connection = db.Open())
+        lock (SessionGate)
         {
+            using var connection = db.Open();
             using var transaction = connection.BeginTransaction(deferred: false);
 
             // Another change may have happened while the hashes were computed.
@@ -215,12 +225,8 @@ public sealed class Auth(Db db, Attempts attempts, IConfiguration config, TimePr
 
         var hash = HashToken(token);
         using var connection = db.Open();
-        var found = connection.Command(
-            "SELECT used_at FROM sessions WHERE hash = $hash AND ended_at IS NULL "
-            + "AND EXISTS (SELECT 1 FROM settings WHERE key = 'password')",
-            ("$hash", hash)).Value();
         var now = Now();
-        if (found is not long used || now - used > (long)SessionLifetime.TotalMilliseconds)
+        if (LastUse(connection, hash, now) is not long used)
         {
             return (false, false);
         }
@@ -242,8 +248,25 @@ public sealed class Auth(Db db, Attempts attempts, IConfiguration config, TimePr
             return;
         }
 
+        lock (SessionGate)
+        {
+            using var connection = db.Open();
+            connection.Command("DELETE FROM sessions WHERE hash = $hash", ("$hash", HashToken(token))).Run();
+        }
+
+        SignedOut?.Invoke();
+    }
+
+    /// <summary>Like SessionIsValid, but writes nothing, so the cookie stays due for the next request.</summary>
+    internal bool SessionIsLive(string? token)
+    {
+        if (string.IsNullOrEmpty(token))
+        {
+            return false;
+        }
+
         using var connection = db.Open();
-        connection.Command("DELETE FROM sessions WHERE hash = $hash", ("$hash", HashToken(token))).Run();
+        return LastUse(connection, HashToken(token), Now()) is not null;
     }
 
     /// <summary>True once a setup has happened. Only the database decides this.</summary>
@@ -254,6 +277,16 @@ public sealed class Auth(Db db, Attempts attempts, IConfiguration config, TimePr
     }
 
     private static LoginResult Refused(string error) => new(null, error);
+
+    /// <summary>When the session was last used, or null if it has ended or expired.</summary>
+    private static long? LastUse(SqliteConnection connection, string hash, long now)
+    {
+        var found = connection.Command(
+            "SELECT used_at FROM sessions WHERE hash = $hash AND ended_at IS NULL "
+            + "AND EXISTS (SELECT 1 FROM settings WHERE key = 'password')",
+            ("$hash", hash)).Value();
+        return found is long used && now - used <= (long)SessionLifetime.TotalMilliseconds ? used : null;
+    }
 
     private static bool HasSetup(SqliteConnection connection) =>
         connection.Command("SELECT 1 FROM settings WHERE key IN ('password', 'setup_done')").Value() is not null;

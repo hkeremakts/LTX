@@ -60,17 +60,16 @@ public static class BuildApi
     {
         try
         {
-            using var body = await JsonDocument.ParseAsync(
-                context.Request.Body, cancellationToken: context.RequestAborted);
-            return body.RootElement.ValueKind == JsonValueKind.Object
+            using var body = await Security.ReadSmallJson(context.Request);
+            return body?.RootElement.ValueKind == JsonValueKind.Object
                 && body.RootElement.TryGetProperty("name", out var name)
                 && name.ValueKind == JsonValueKind.String
                     ? name.GetString()
                     : null;
         }
-        catch (Exception error) when (error is JsonException or InvalidOperationException)
+        catch (Exception error) when (error is JsonException or InvalidOperationException or BadHttpRequestException)
         {
-            return null; // broken JSON, or a text with half of a surrogate pair
+            return null; // broken JSON or a broken request, or a text with half of a surrogate pair
         }
     }
 }

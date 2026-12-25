@@ -1,6 +1,41 @@
 # LTX
 
-A web app for writing LaTeX together and building the PDF. Work in progress.
+A web app for writing LaTeX together and building the PDF. A team shares one password. Everyone sees what the
+others type, and Claude can help in the same files.
+
+## Set up on a host with Plesk
+
+The host is a Windows server with IIS that runs ASP.NET Core 10. Plesk deploys the branch `main`, which holds
+the finished releases and is written by a script.
+
+1. For a host of your own, put its settings into `hosting/web.config`, leave the value of `LTX_SETUP_HASH`
+   empty there, and put the address of the site into `tools/deploy.sh`.
+2. Run `bash tools/new-setup-code.sh`. It makes the one-time setup code. Commit `hosting/web.config`; the code
+   itself stays in `.local/` and is never committed.
+3. In Plesk, let Git deploy the branch `main` to the folder of the site.
+4. Push to `dev`. When the release is running, open the site, enter the setup code and choose the team password.
+   Then delete the file with the code.
+
+## Work on it
+
+Run `bash tools/setup.sh` once, with internet. Then check a change with:
+
+```bash
+dotnet build Ltx.slnx
+dotnet test Ltx.slnx
+dotnet format Ltx.slnx --verify-no-changes
+node --test "tests/js/*.test.mjs"
+```
+
+Work on the branch `dev`. After a push the release happens by itself.
+
+## Tectonic
+
+The PDF is built with a patched Tectonic, see [tools/tectonic/README.md](tools/tectonic/README.md). Two things do
+not work with it:
+
+- fonts installed on the computer: upload the font files to the project,
+- biblatex with `biber`: use `backend=bibtex`.
 
 ## Connect Claude
 
@@ -44,5 +79,8 @@ shows which.
 2. Rename the backup to `ltx.db` and move it out of `backups` into the folder above, in place of the old `ltx.db`.
 3. Remove `ltx.db-wal` and `ltx.db-shm` there.
 4. Start the site.
+
+The password and the Claude keys of that day are back, so change the password.
+Everybody reloads the page.
 
 Never delete `App_Data/ltx-data.txt`.

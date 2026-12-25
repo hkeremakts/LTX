@@ -102,7 +102,7 @@ export const fileId = () => file?.id ?? null;
 
 export const isUnsaved = () => Boolean(file?.sync?.unsaved(view.state));
 
-// Resolves as soon as nothing is unsaved.
+// Resolves as soon as nothing is unsaved, or what is unsaved cannot be saved any more.
 export function saved() {
   return new Promise((resolve) => {
     waiting.push(resolve);
@@ -112,7 +112,7 @@ export function saved() {
 
 function settle() {
   showState();
-  if (!isUnsaved()) {
+  if (file?.blocked || !isUnsaved()) {
     const done = waiting;
     waiting = [];
     for (const resolve of done) {
@@ -166,12 +166,19 @@ function drop() {
   element("blocked").hidden = true;
 }
 
-// Shows a text file, or none. False if another call came while waiting for the save.
+// Shows a text file, or none. False if another call came while waiting for the save, or if the
+// text that cannot be saved is not to be lost.
 export async function show(item) {
   const wish = ++turn;
   if (file && file.id !== item?.id && isUnsaved()) {
     await saved();
     if (wish !== turn) {
+      return false;
+    }
+
+    // Asked only now, because the file may also be refused while its save is waited for.
+    if (file.blocked && isUnsaved()
+      && !window.confirm("The text of this file that is not saved will be lost. Go on?")) {
       return false;
     }
   }

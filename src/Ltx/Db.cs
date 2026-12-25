@@ -53,7 +53,7 @@ public sealed class Db(AppPaths paths)
         try
         {
             connection.Open();
-            Execute(connection, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL");
+            Execute(connection, "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
             lock (_gate)
             {
                 if (!_migrated)

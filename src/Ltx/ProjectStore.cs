@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
@@ -159,10 +160,15 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
                 throw BadRequest();
             }
 
-            Execute(
-                connection,
-                "UPDATE projects SET main_file_id = $item WHERE id = $id",
-                ("$item", itemId), ("$id", projectId));
+            if (LivingProject(connection, projectId).MainFileId != itemId)
+            {
+                Execute(
+                    connection,
+                    "UPDATE projects SET main_file_id = $item WHERE id = $id",
+                    ("$item", itemId), ("$id", projectId));
+                NoteChange(connection, projectId);
+            }
+
             return itemId;
         });
         TreeChanged?.Invoke(projectId);
@@ -236,6 +242,7 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
                     ("$path", change.Path), ("$key", ItemPath.Key(change.Path)), ("$id", change.Id));
             }
 
+            NoteChange(connection, item.ProjectId);
             return changes[0];
         });
         TreeChanged?.Invoke(moved.ProjectId);
@@ -320,6 +327,7 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
                     ("$path", change.Path), ("$key", ItemPath.Key(change.Path)), ("$id", change.Id));
             }
 
+            NoteChange(connection, top.ProjectId);
             return changes.Single(change => change.Id == itemId);
         });
         TreeChanged?.Invoke(restored.ProjectId);
@@ -374,15 +382,19 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
         return project.Name;
     });
 
-    /// <summary>True if an item was created or deleted, or a change of a text stored, after that time.</summary>
+    /// <summary>
+    /// True if after that time an item was created, deleted, moved or restored, another main file was
+    /// chosen, or a change of a text stored.
+    /// </summary>
     internal bool ChangedSince(string projectId, long at) => Read(connection => Query(
         connection,
         """
         SELECT EXISTS(SELECT 1 FROM items WHERE project_id = $project AND (created_at > $at OR deleted_at > $at))
         OR EXISTS(SELECT 1 FROM updates u JOIN items i ON i.id = u.item_id WHERE i.project_id = $project AND u.at > $at)
+        OR EXISTS(SELECT 1 FROM settings WHERE key = $key AND CAST(value AS INTEGER) > $at)
         """,
         row => row.GetInt64(0) != 0,
-        ("$project", projectId), ("$at", at)).Single());
+        ("$project", projectId), ("$key", ChangeKey(projectId)), ("$at", at)).Single());
 
     internal static StoreException FileTooLarge() => new("too_large", "A file can have at most 20 MB.");
 
@@ -406,19 +418,7 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
             }
 
             CheckCount(living.Count + missing.Count + 1);
-            // Deleted files count too, because they still use the disk.
-            var used = Query(
-                connection,
-                "SELECT COALESCE(SUM(size), 0) FROM items WHERE project_id = $project",
-                row => row.GetInt64(0),
-                ("$project", projectId)).Single();
-            var size = text is null ? data.Length : Encoding.UTF8.GetByteCount(text);
-            if (used + size > MaxProjectBytes)
-            {
-                throw new StoreException(
-                    "too_large", "A project can hold at most 300 MB, deleted files included.");
-            }
-
+            CheckRoom(connection, projectId, text is null ? data.Length : Encoding.UTF8.GetByteCount(text));
             if (old is not null)
             {
                 MarkDeleted(connection, old.Id, [old]);
@@ -489,6 +489,11 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
             }
 
             CheckCount(living.Count + missing.Count + 1);
+            if (text is not null)
+            {
+                CheckRoom(connection, projectId, Encoding.UTF8.GetByteCount(text));
+            }
+
             InsertFolders(connection, projectId, missing);
             var id = text is null
                 ? InsertItem(connection, projectId, target, "folder", 0)
@@ -578,6 +583,30 @@ public sealed class ProjectStore(Db db, TimeProvider clock)
             throw FileTooLarge();
         }
     }
+
+    /// <summary>Throws if a file of this size does not fit into the project any more.</summary>
+    private static void CheckRoom(SqliteConnection connection, string projectId, long size)
+    {
+        // Deleted files count too, because they still use the disk.
+        var used = Query(
+            connection,
+            "SELECT COALESCE(SUM(size), 0) FROM items WHERE project_id = $project",
+            row => row.GetInt64(0),
+            ("$project", projectId)).Single();
+        if (used + size > MaxProjectBytes)
+        {
+            throw new StoreException("too_large", "A project can hold at most 300 MB, deleted files included.");
+        }
+    }
+
+    private static string ChangeKey(string projectId) => $"changed:{projectId}";
+
+    /// <summary>Remembers the time of a change of the tree that leaves no time in the items.</summary>
+    private void NoteChange(SqliteConnection connection, string projectId) => Execute(
+        connection,
+        "INSERT INTO settings(key, value) VALUES($key, $value) "
+        + "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        ("$key", ChangeKey(projectId)), ("$value", Now().ToString(CultureInfo.InvariantCulture)));
 
     private static void CheckCount(int items)
     {

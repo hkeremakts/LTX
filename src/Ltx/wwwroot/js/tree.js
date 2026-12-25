@@ -418,7 +418,15 @@ async function showFile() {
   }
 
   const wanted = selected;
-  if (!await editor.show(item?.kind === "text" ? item : null) || wanted !== selected) {
+  const shownNow = await editor.show(item?.kind === "text" ? item : null);
+  if (wanted !== selected) {
+    return;
+  }
+
+  if (!shownNow) {
+    // The editor keeps its file, so the tree marks that one again.
+    selected = editor.fileId();
+    render();
     return;
   }
 

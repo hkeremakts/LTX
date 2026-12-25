@@ -58,9 +58,12 @@ public sealed partial class Builder
     /// <summary>The first build on a server downloads packages, so it gets more time.</summary>
     public TimeSpan Limit => File.Exists(Warm) ? UsualLimit : FirstLimit;
 
-    public static Problem StoppedProblem(string stopped) => Error(stopped == "time"
-        ? "The build took too long and was stopped."
-        : "The build wrote too much and was stopped.");
+    public static Problem StoppedProblem(string stopped) => Error(stopped switch
+    {
+        "time" => "The build took too long and was stopped.",
+        "memory" => "The build needed too much memory and was stopped.",
+        _ => "The build wrote too much and was stopped.",
+    });
 
     public async Task<BuildResult> Build(string projectId, string by)
     {
@@ -184,7 +187,16 @@ public sealed partial class Builder
         var hasPdf = PdfFile(projectId) is not null;
         long? pdfAt = ok ? at : hasPdf ? Last(projectId)?.PdfAt : null;
         var result = new BuildResult(ok, at, (int)watch.ElapsedMilliseconds, by, problems, hasPdf, pdfAt, startedAt);
-        Remember(projectId, result);
+        try
+        {
+            Remember(projectId, result);
+        }
+        catch (Exception error)
+        {
+            // The browsers must hear the end of the build all the same.
+            _log.LogError(error, "The result of a build could not be stored.");
+        }
+
         hub.Broadcast(projectId, new { type = "build", state = "done", result });
         return result;
     }

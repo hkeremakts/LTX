@@ -51,10 +51,11 @@ try
 
         var hub = context.RequestServices.GetRequiredService<LiveHub>();
         var auth = context.RequestServices.GetRequiredService<Auth>();
+        var token = context.Request.Cookies[Auth.CookieName]; // other threads ask about it too
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
         await hub.Handle(
             socket, context.Request.Query["project"].ToString(), context.RequestAborted,
-            () => auth.SessionIsValid(context.Request.Cookies[Auth.CookieName]));
+            () => auth.SessionIsLive(token));
     });
     app.Services.GetRequiredService<Startup>().Run();
     app.Run();

@@ -20,13 +20,15 @@ public sealed class LiveHub
     // Time for the last messages and the closing; after it the connection is cut.
     private static readonly TimeSpan ClosingTime = TimeSpan.FromSeconds(3);
 
-    // A browser pings every 20 seconds, so one that is silent for this long is gone.
-    private static readonly TimeSpan SilenceLimit = TimeSpan.FromSeconds(60);
+    // A browser pings every 20 seconds, but in a hidden tab its timers are slowed down to one
+    // per minute. One that is silent for this long is gone.
+    private static readonly TimeSpan SilenceLimit = TimeSpan.FromSeconds(150);
 
     // How long Claude is listed after its last call.
     private static readonly TimeSpan ClaudeStays = TimeSpan.FromSeconds(60);
 
     private readonly LiveDocs _docs;
+    private readonly Auth _auth;
     private readonly ProjectStore _store;
     private readonly IHostApplicationLifetime _life;
     private readonly TimeProvider _clock;
@@ -45,12 +47,14 @@ public sealed class LiveHub
     {
         _services = services; // Builder broadcasts through this hub, so it is asked for only when needed
         _docs = docs;
+        _auth = auth;
         _store = store;
         _life = life;
         _clock = clock;
         docs.Changed += SendChange;
         store.TreeChanged += SendTree;
         auth.AllSignedOut += () => CloseAll(WebSocketCloseStatus.PolicyViolation);
+        auth.SignedOut += CloseSignedOut;
         life.ApplicationStopping.Register(() => CloseAll(WebSocketCloseStatus.EndpointUnavailable));
     }
 
@@ -58,7 +62,7 @@ public sealed class LiveHub
     public async Task Handle(
         WebSocket socket, string projectId, CancellationToken stop, Func<bool>? signedIn = null)
     {
-        using var connection = new Connection(socket, projectId);
+        using var connection = new Connection(socket, projectId, signedIn);
         lock (_gate)
         {
             _connections.Add(connection);
@@ -77,7 +81,7 @@ public sealed class LiveHub
             }
 
             // Everybody may have been signed out before the connection was registered here.
-            if (signedIn?.Invoke() == false)
+            if (!connection.SignedIn())
             {
                 connection.Close(WebSocketCloseStatus.PolicyViolation);
             }
@@ -443,15 +447,29 @@ public sealed class LiveHub
 
     private void CloseAll(WebSocketCloseStatus status)
     {
-        List<Connection> connections;
-        lock (_gate)
-        {
-            connections = [.. _connections];
-        }
-
-        foreach (var connection in connections)
+        foreach (var connection in All())
         {
             connection.Close(status);
+        }
+    }
+
+    // Asking reads the database, so it happens outside _gate.
+    private void CloseSignedOut()
+    {
+        foreach (var connection in All())
+        {
+            if (!connection.SignedIn())
+            {
+                connection.Close(WebSocketCloseStatus.PolicyViolation);
+            }
+        }
+    }
+
+    private List<Connection> All()
+    {
+        lock (_gate)
+        {
+            return [.. _connections];
         }
     }
 
@@ -510,6 +528,13 @@ public sealed class LiveHub
             if (connection.Name is null)
             {
                 return type == "hello" && Join(connection, Text(message, "name"));
+            }
+
+            // A push is checked in Push, together with the storing of its text.
+            if (type is "ping" or "open" && !connection.SignedIn())
+            {
+                connection.Close(WebSocketCloseStatus.PolicyViolation);
+                return true;
             }
 
             switch (type)
@@ -776,9 +801,19 @@ public sealed class LiveHub
             updates.Add(new Update(clientId, connection.Name!, changes.GetRawText()));
         }
 
-        var result = IsOwnText(connection.ProjectId, itemId)
-            ? _docs.Push(itemId, version, updates, separate)
-            : PushResult.Closed;
+        var own = IsOwnText(connection.ProjectId, itemId);
+        PushResult result;
+        lock (_auth.SessionGate) // a sign-out comes before the check or after the storing
+        {
+            if (!connection.SignedIn())
+            {
+                connection.Close(WebSocketCloseStatus.PolicyViolation);
+                return true;
+            }
+
+            result = own ? _docs.Push(itemId, version, updates, separate) : PushResult.Closed;
+        }
+
         switch (result)
         {
             case PushResult.Stale:
@@ -846,7 +881,7 @@ public sealed class LiveHub
     }
 
     /// <summary>One browser: its socket and the queue of what it still has to get.</summary>
-    private sealed class Connection(WebSocket socket, string projectId) : IDisposable
+    private sealed class Connection(WebSocket socket, string projectId, Func<bool>? signedIn) : IDisposable
     {
         private readonly Channel<byte[]> _queue = Channel.CreateBounded<byte[]>(LongestQueue);
         private readonly CancellationTokenSource _stop = new();
@@ -877,6 +912,9 @@ public sealed class LiveHub
         public ITimer? Silence { get; set; }
 
         public bool Closing => _closing;
+
+        /// <summary>False once the session of the browser has ended.</summary>
+        public bool SignedIn() => signedIn?.Invoke() != false;
 
         public CancellationToken Stop => _stop.Token;
 

@@ -7,7 +7,7 @@ using System.Text;
 
 namespace Ltx;
 
-/// <summary>What came out of one run. Stopped is "time", "size" or null.</summary>
+/// <summary>What came out of one run. Stopped is "time", "size", "memory" or null.</summary>
 public sealed record TectonicRun(int? ExitCode, string Output, string? Stopped);
 
 /// <summary>A failed install or start. The message names the step and holds no server path.</summary>
@@ -234,9 +234,14 @@ public sealed class Tectonic(AppPaths paths, IConfiguration config, IHostEnviron
             var pause = left < Measure ? TimeSpan.FromTicks(Math.Max(left.Ticks, 0)) : Measure;
             await Task.WhenAny(exited, Task.Delay(pause, stop));
             stop.ThrowIfCancellationRequested();
-            if (SizeOf(output) > MostWritten || MemoryOf(process) > MostMemory)
+            if (SizeOf(output) > MostWritten)
             {
                 return "size";
+            }
+
+            if (MemoryOf(process) > MostMemory)
+            {
+                return "memory";
             }
 
             if (exited.IsCompleted)

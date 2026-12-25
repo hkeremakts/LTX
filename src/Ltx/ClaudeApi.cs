@@ -50,9 +50,8 @@ public static class ClaudeApi
     {
         try
         {
-            using var document = await JsonDocument.ParseAsync(
-                request.Body, cancellationToken: request.HttpContext.RequestAborted);
-            return document.RootElement.ValueKind == JsonValueKind.Object
+            using var document = await Security.ReadSmallJson(request);
+            return document?.RootElement.ValueKind == JsonValueKind.Object
                 && document.RootElement.TryGetProperty("name", out var name)
                 && name.ValueKind == JsonValueKind.String
                     ? name.GetString()
