@@ -91,7 +91,7 @@ public static class FileApi
             }
 
             file.Position = 0;
-            var (project, notes) = ZipImport.Run(file, name, store);
+            var (project, notes) = ZipImport.Run(file, name, store, context.RequestAborted);
             return Results.Json(new { Project = project, Notes = notes });
         }
         catch (StoreException error)

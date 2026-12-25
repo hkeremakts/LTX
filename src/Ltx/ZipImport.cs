@@ -28,7 +28,8 @@ internal static partial class ZipImport
     /// <summary>A file, or a folder if there is no entry. Written is the path that a note shows.</summary>
     private sealed record Planned(string Path, string Written, ZipArchiveEntry? File);
 
-    public static (Project Project, IReadOnlyList<ImportNote> Notes) Run(Stream zip, string name, ProjectStore store)
+    public static (Project Project, IReadOnlyList<ImportNote> Notes) Run(
+        Stream zip, string name, ProjectStore store, CancellationToken aborted)
     {
         try
         {
@@ -41,7 +42,7 @@ internal static partial class ZipImport
             // Everything that needs no unpacking happens before the transaction, which blocks the others.
             var notes = new List<ImportNote>();
             var plan = Plan(TopFolderDropped(Wanted(archive)), notes);
-            var project = store.Import(name, add => Fill(plan, notes, add));
+            var project = store.Import(name, add => Fill(plan, notes, add, aborted));
             return (project, notes);
         }
         catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
@@ -94,8 +95,9 @@ internal static partial class ZipImport
         for (var slash = file.IndexOf('/'); slash >= 0; slash = file.IndexOf('/', dropped))
         {
             var folder = file.AsSpan(dropped, slash + 1 - dropped);
-            // A name like ".." is not dropped, so that its files are refused.
-            if (!IsName(file[dropped..slash]))
+            // Any name is dropped, also one that a path cannot have. But "/x" and "../x" are not in a folder,
+            // so they are kept as they are and refused.
+            if (file[dropped..slash] is "" or "." or "..")
             {
                 break;
             }
@@ -208,7 +210,9 @@ internal static partial class ZipImport
     }
 
     /// <summary>Unpacks and stores the plan. Returns the id of the main file, or null.</summary>
-    private static string? Fill(List<Planned> plan, List<ImportNote> notes, Func<string, byte[]?, string?, string> add)
+    private static string? Fill(
+        List<Planned> plan, List<ImportNote> notes, Func<string, byte[]?, string?, string> add,
+        CancellationToken aborted)
     {
         var folders = new HashSet<string>(StringComparer.Ordinal);
         var documents = new List<(string Path, string Id, bool HasClass)>(); // the text files *.tex at the top
@@ -235,6 +239,7 @@ internal static partial class ZipImport
 
         foreach (var (path, written, file) in plan)
         {
+            aborted.ThrowIfCancellationRequested(); // rolls everything back
             if (file is null)
             {
                 AddFolders(path);
@@ -269,6 +274,7 @@ internal static partial class ZipImport
             }
         }
 
+        aborted.ThrowIfCancellationRequested(); // nearly the last moment before the commit
         return files == 0 ? throw NoFiles() : MainFile(documents);
     }
 
@@ -317,19 +323,6 @@ internal static partial class ZipImport
         }
 
         return size > ProjectStore.MaxFileBytes ? null : kept.ToArray();
-    }
-
-    private static bool IsName(string part)
-    {
-        try
-        {
-            ItemPath.Clean(part);
-            return true;
-        }
-        catch (StoreException)
-        {
-            return false;
-        }
     }
 
     private static bool Same(string one, string other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
