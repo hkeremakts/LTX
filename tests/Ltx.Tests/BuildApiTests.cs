@@ -33,7 +33,7 @@ public sealed class BuildApiTests : IDisposable
     {
         var client = _app.LoggedInClient();
         var project = Store.CreateProject("Paper").Id;
-        _fake.Do("echo 'error: main.tex:3: Bad'; exit 1");
+        _fake.Do("echo 'error: main.tex:1: Missing $ inserted'; exit 1");
 
         var response = await Build(client, project);
 
@@ -47,8 +47,8 @@ public sealed class BuildApiTests : IDisposable
         var problem = Assert.Single(result.GetProperty("problems").EnumerateArray());
         Assert.Equal("error", problem.GetProperty("level").GetString());
         Assert.Equal("main.tex", problem.GetProperty("file").GetString());
-        Assert.Equal(3, problem.GetProperty("line").GetInt32());
-        Assert.Equal("Bad", problem.GetProperty("message").GetString());
+        Assert.Equal(1, problem.GetProperty("line").GetInt32());
+        Assert.Equal("Missing $ inserted", problem.GetProperty("message").GetString());
     }
 
     [Fact]

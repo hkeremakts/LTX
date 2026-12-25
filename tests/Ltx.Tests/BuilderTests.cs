@@ -194,13 +194,14 @@ public sealed class BuilderTests : IDisposable
         var project = NewProject();
         Write(project, "good");
         await Build(project);
-        _fake.Do("echo 'error: main.tex:3: Bad'; printf 'x' > \"$out/$stem.pdf\"; exit 1");
+        Write(project, "one\ntwo\nthree");
+        _fake.Do("echo 'error: main.tex:3: Missing $ inserted'; printf 'x' > \"$out/$stem.pdf\"; exit 1");
 
         var result = await Build(project);
 
         Assert.False(result.Ok);
         Assert.True(result.HasPdf);
-        Assert.Equal(new Problem("error", "main.tex", 3, "Bad"), Assert.Single(result.Problems));
+        Assert.Equal(new Problem("error", "main.tex", 3, "Missing $ inserted"), Assert.Single(result.Problems));
         Assert.Equal("%PDF good", Pdf(project));
         AssertNoBuildFolderLeft();
     }
@@ -279,6 +280,7 @@ public sealed class BuilderTests : IDisposable
     public async Task Log_adds_the_line_of_the_first_error_and_nothing_else_of_it_is_sent()
     {
         var project = NewProject();
+        Write(project, "one\ntwo\n\\foo");
         _fake.Do("""
             echo 'error: main.tex:3: Undefined control sequence'
             printf 'SECRETLOG\nl.3 \\foo\nSECRETLOG\n' > "$out/$stem.log"
@@ -289,6 +291,38 @@ public sealed class BuilderTests : IDisposable
 
         var problem = Assert.Single(result.Problems);
         Assert.Equal("Undefined control sequence: \\foo", problem.Message);
+    }
+
+    [Fact]
+    public async Task Failed_run_without_the_list_of_read_files_shows_no_foreign_text()
+    {
+        var project = NewProject();
+        Write(project, "one\ntwo\n\\errmessage{\\line}");
+        _fake.Do("""
+            echo 'warning: main.tex:1: FOREIGN'
+            echo 'error: main.tex:3: FOREIGN'
+            echo 'error: FOREIGN again'
+            printf 'l.3 FOREIGN\n' > "$out/$stem.log"
+            exit 1
+            """);
+
+        var result = await Build(project);
+
+        Assert.Equal(
+            new Problem("error", "main.tex", 3, TectonicOutput.Hidden), Assert.Single(result.Problems));
+    }
+
+    [Fact]
+    public async Task Stopped_run_without_the_list_of_read_files_shows_no_foreign_text()
+    {
+        var project = NewProject();
+        _fake.Do("echo 'error: main.tex:1: FOREIGN'; "
+            + "dd if=/dev/zero of=\"$out/big\" bs=1048576 count=101 2>/dev/null; sleep 60");
+
+        var result = await Build(project);
+
+        Assert.Contains(Builder.StoppedProblem("size"), result.Problems);
+        Assert.DoesNotContain(result.Problems, one => one.Message.Contains("FOREIGN", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -374,7 +408,7 @@ public sealed class BuilderTests : IDisposable
         var project = NewProject();
         Assert.Null(Builder.Last(project.Id));
         Assert.Null(Builder.PdfFile(project.Id));
-        _fake.Do("echo 'error: main.tex:3: Bad'; exit 1");
+        _fake.Do("echo 'error: main.tex:3: Missing $ inserted'; exit 1");
         var result = await Build(project);
 
         using var later = new TestApp(_app);

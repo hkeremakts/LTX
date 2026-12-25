@@ -101,6 +101,47 @@ public sealed class RealTectonicTests : IDisposable
         Assert.Null(Builder.PdfFile(project));
     }
 
+    // A failed run leaves no deps.mk, so its message must not carry the text either.
+    [Fact]
+    public async Task Foreign_text_does_not_get_out_through_an_error_message()
+    {
+        if (!_present)
+        {
+            return;
+        }
+
+        File.WriteAllText(Path.Combine(_app.DataDir, "secret.txt"), "FOREIGN\n");
+        var (result, project) = await Build(Document("""
+            \def\up{..}\newread\reader
+            \openin\reader=\up/\up/\up/secret.txt
+            \read\reader to\line
+            \errmessage{\line}
+            """));
+
+        Assert.False(result.Ok);
+        Assert.NotEmpty(result.Problems);
+        Assert.DoesNotContain(result.Problems, one => one.Message.Contains("FOREIGN", StringComparison.Ordinal));
+        Assert.Null(Builder.PdfFile(project));
+    }
+
+    [Theory]
+    [InlineData("\\input{nothere}", "LaTeX Error: File 'nothere.tex' not found")]
+    [InlineData("\\begin{foo}", "LaTeX Error: Environment foo undefined")]
+    [InlineData("a_b", "Missing $ inserted")]
+    public async Task Usual_mistake_keeps_its_message(string body, string message)
+    {
+        if (!_present)
+        {
+            return;
+        }
+
+        var (result, _) = await Build(Document(body));
+
+        var error = Assert.Single(result.Problems);
+        Assert.Equal(("main.tex", 3), (error.File, error.Line));
+        Assert.StartsWith(message, error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Document_that_asks_for_terminal_input_fails_without_waiting()
     {
