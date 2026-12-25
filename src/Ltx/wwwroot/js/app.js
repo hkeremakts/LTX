@@ -34,7 +34,9 @@ async function start() {
     coverPage(false);
     await askName();
     element("app").hidden = false;
-    await showRoute();
+    const routed = showRoute();
+    limitColumns(); // the window may have become smaller while the columns were not shown
+    await routed;
   } else {
     // A page that is in use stays below the login, so that no text is lost.
     coverPage(!element("app").hidden);
@@ -159,9 +161,10 @@ function initBorders() {
     });
   }
 
-  // A smaller window. Both columns are limited together: the wider one gives way first, until both are
-  // equally wide. On a narrow page the borders are gone and the widths do not count.
-  window.addEventListener("resize", () => {
+  // For a smaller window, and for columns that are shown again after it became smaller. Both columns are
+  // limited together: the wider one gives way first, until both are equally wide. While the borders are not
+  // shown (narrow page, project list) the widths do not count.
+  const limitColumns = () => {
     if ([...borders].some((border) => border.offsetWidth === 0)) {
       return;
     }
@@ -176,7 +179,9 @@ function initBorders() {
         set(column.name, width);
       }
     }
-  });
+  };
+  window.addEventListener("resize", limitColumns);
+  return limitColumns;
 }
 
 initLogin(start, start);
@@ -188,8 +193,9 @@ initPasswordDialog(() => {
 initClaudeDialog();
 initMenu();
 initPanes();
-initBorders();
+const limitColumns = initBorders();
 initProjects();
+window.addEventListener("hashchange", limitColumns); // after the listener of initProjects(), which shows the frame
 setPdfPane(new PdfPane(element("pdf-view"), element("pdf-toolbar")));
 window.addEventListener("ltx:login", start);
 window.addEventListener("ltx:offline", checkSession);
