@@ -244,7 +244,9 @@ public sealed class Builder
 
             Fill(source, items, texts);
             var run = await _services.GetRequiredService<Tectonic>().Run(folder, main.Path, Limit, _stopping);
-            return Judge(project.Id, folder, main.Path, run);
+            var sources = items.Where(item => item.Kind == "text")
+                .ToDictionary(item => item.Path, item => texts[item.Id], StringComparer.Ordinal);
+            return Judge(project.Id, folder, main.Path, sources, run);
         }
         finally
         {
@@ -282,7 +284,7 @@ public sealed class Builder
 
     /// <summary>What the run has given. Stores the PDF of a successful one.</summary>
     private (bool Ok, IReadOnlyList<Problem> Problems) Judge(
-        string projectId, string folder, string mainFile, TectonicRun run)
+        string projectId, string folder, string mainFile, Dictionary<string, string> sources, TectonicRun run)
     {
         var output = Path.Combine(folder, "out");
         var deps = Path.Combine(output, "deps.mk");
@@ -293,7 +295,11 @@ public sealed class Builder
         }
 
         var stem = Path.Combine(output, Path.GetFileNameWithoutExtension(mainFile));
-        var problems = TectonicOutput.Parse(run.Output, Beginning(stem + ".log")).ToList();
+        var log = Beginning(stem + ".log");
+        // A failed or stopped run leaves no deps.mk, so its messages could carry text of a foreign file.
+        var problems = (listed
+            ? TectonicOutput.Parse(run.Output, log)
+            : TectonicOutput.ParseUnlisted(run.Output, log, sources)).ToList();
         if (run.Stopped is not null)
         {
             problems.Insert(0, StoppedProblem(run.Stopped));
