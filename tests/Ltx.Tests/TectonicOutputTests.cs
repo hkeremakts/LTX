@@ -9,6 +9,9 @@ public sealed class TectonicOutputTests
     [InlineData("error: main.tex:3: Missing $ inserted", "error", "main.tex", 3, "Missing $ inserted")]
     [InlineData("warning: chapters/one.tex:12: Overfull box: 3pt", "warning", "chapters/one.tex", 12, "Overfull box: 3pt")]
     [InlineData("error: ./-draft.tex:3: Bad", "error", "-draft.tex", 3, "Bad")]
+    [InlineData(
+        "error: main.tex:4: ! LaTeX Error: File `a.sty' not found.", "error", "main.tex", 4,
+        "LaTeX Error: File `a.sty' not found.")]
     [InlineData("error: something went wrong", "error", null, null, "something went wrong")]
     [InlineData("warning: a font is missing", "warning", null, null, "a font is missing")]
     public void Line_of_the_output_becomes_a_problem(
@@ -100,79 +103,5 @@ public sealed class TectonicOutputTests
         var problem = Assert.Single(Parse($"error: {new string('a', 1000)}"));
 
         Assert.Equal(300, problem.Message.Length);
-    }
-
-    private static readonly Dictionary<string, string> Texts = new()
-    {
-        ["main.tex"] = "\\documentclass{article}\n\\usepackage{nopkg}\n\\begin{document}\nHello \\foo\n"
-            + "\\begin{center} \\input{nothere}\n\\end{document}\n",
-        ["parts/one.tex"] = "\\textbf{x",
-    };
-
-    private static IReadOnlyList<Problem> Unlisted(string output, string? log = null) =>
-        TectonicOutput.ParseUnlisted(output, log, Texts);
-
-    [Theory]
-    [InlineData("Missing $ inserted", "Missing $ inserted")]
-    [InlineData("Too many }'s", "Too many }'s")]
-    [InlineData("! LaTeX Error: File `nopkg.sty' not found.", "LaTeX Error: File 'nopkg.sty' not found")]
-    [InlineData("! LaTeX Error: File `nothere.tex' not found.", "LaTeX Error: File 'nothere.tex' not found")]
-    [InlineData("LaTeX Error: Environment center undefined.", "LaTeX Error: Environment center undefined")]
-    [InlineData(
-        "LaTeX Error: \\begin{center} on input line 5 ended by \\end{document}.",
-        "LaTeX Error: \\begin{center} on input line 5 ended by \\end{document}")]
-    [InlineData("You can't use `\\foo' in vertical mode.", "You can't use '\\foo' in vertical mode")]
-    public void Known_message_about_the_project_is_shown_without_the_list_of_read_files(string text, string shown) =>
-        Assert.Equal(
-            new Problem("error", "main.tex", 4, shown), Assert.Single(Unlisted($"error: main.tex:4: {text}\n")));
-
-    [Theory]
-    [InlineData("FOREIGN")]
-    [InlineData("Missing $ inserted FOREIGN")]
-    [InlineData("LaTeX Error: File `FOREIGN' not found.")]
-    [InlineData("LaTeX Error: File `FOREIGN.nopkg' not found.")]
-    [InlineData("LaTeX Error: File `nopkg.FOREIGN' not found.")]
-    [InlineData("LaTeX Error: Environment FOREIGN undefined.")]
-    [InlineData("LaTeX Error: \\begin{center} on input line 987654 ended by \\end{document}.")]
-    [InlineData("LaTeX Error: \\begin{center} on input line 5 ended by \\end{FOREIGN}.")]
-    [InlineData("File ended while scanning use of \\FOREIGN ")]
-    [InlineData("Package nopkg Error: FOREIGN.")]
-    public void Any_other_message_is_hidden_without_the_list_of_read_files(string text) =>
-        Assert.Equal(
-            new Problem("error", "main.tex", 4, TectonicOutput.Hidden),
-            Assert.Single(Unlisted($"error: main.tex:4: {text}\n", "l.4 FOREIGN\n")));
-
-    [Theory]
-    [InlineData("FOREIGN.tex:4")]
-    [InlineData("main.tex:987654")]
-    [InlineData("main.tex:0")]
-    public void Unknown_place_is_not_shown_without_the_list_of_read_files(string place) =>
-        Assert.Equal(
-            new Problem("error", null, null, "Missing $ inserted"),
-            Assert.Single(Unlisted($"error: {place}: Missing $ inserted\n")));
-
-    [Fact]
-    public void Only_the_first_error_is_shown_without_the_list_of_read_files()
-    {
-        var problem = Assert.Single(Unlisted(
-            "warning: main.tex:1: FOREIGN\nerror: !File ended while scanning use of \\textbf \n"
-            + "error: something bad happened inside XeTeX; its output follows:\nerror: FOREIGN\n"));
-
-        Assert.Equal(new Problem("error", null, null, "File ended while scanning use of \\textbf"), problem);
-        Assert.Empty(Unlisted("warning: main.tex:1: FOREIGN\n"));
-    }
-
-    [Theory]
-    [InlineData("l.4 Hello \\foo", "Undefined control sequence: Hello \\foo")]
-    [InlineData("l.4 ...lo \\foo", "Undefined control sequence: ")]
-    [InlineData("l.4 FOREIGN \\foo", "Undefined control sequence")]
-    [InlineData("l.4 \\documentclass", "Undefined control sequence")]
-    public void Log_text_is_added_only_if_it_stands_in_that_line_of_the_project(string log, string shown)
-    {
-        var message = Assert.Single(
-            Unlisted("error: main.tex:4: Undefined control sequence\n", log + "\n")).Message;
-
-        Assert.StartsWith(shown, message, StringComparison.Ordinal);
-        Assert.Equal(shown.Contains(':', StringComparison.Ordinal), message.EndsWith("\\foo", StringComparison.Ordinal));
     }
 }

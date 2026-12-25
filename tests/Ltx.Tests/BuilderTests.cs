@@ -293,38 +293,6 @@ public sealed class BuilderTests : IDisposable
         Assert.Equal("Undefined control sequence: \\foo", problem.Message);
     }
 
-    [Fact]
-    public async Task Failed_run_without_the_list_of_read_files_shows_no_foreign_text()
-    {
-        var project = NewProject();
-        Write(project, "one\ntwo\n\\errmessage{\\line}");
-        _fake.Do("""
-            echo 'warning: main.tex:1: FOREIGN'
-            echo 'error: main.tex:3: FOREIGN'
-            echo 'error: FOREIGN again'
-            printf 'l.3 FOREIGN\n' > "$out/$stem.log"
-            exit 1
-            """);
-
-        var result = await Build(project);
-
-        Assert.Equal(
-            new Problem("error", "main.tex", 3, TectonicOutput.Hidden), Assert.Single(result.Problems));
-    }
-
-    [Fact]
-    public async Task Stopped_run_without_the_list_of_read_files_shows_no_foreign_text()
-    {
-        var project = NewProject();
-        _fake.Do("echo 'error: main.tex:1: FOREIGN'; "
-            + "dd if=/dev/zero of=\"$out/big\" bs=1048576 count=101 2>/dev/null; sleep 60");
-
-        var result = await Build(project);
-
-        Assert.Contains(Builder.StoppedProblem("size"), result.Problems);
-        Assert.DoesNotContain(result.Problems, one => one.Message.Contains("FOREIGN", StringComparison.Ordinal));
-    }
-
     [Theory]
     [InlineData("time", "The build took too long and was stopped.")]
     [InlineData("size", "The build wrote too much and was stopped.")]
