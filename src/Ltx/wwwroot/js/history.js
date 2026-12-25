@@ -103,7 +103,7 @@ async function loadList() {
   // The selected entry has grown: the buttons must act on what is shown.
   const now = entries.find((one) => one.id === selected?.id);
   if (now && now.toVersion !== selected.toVersion) {
-    await select(now);
+    await reloadPreview(now);
   }
 }
 
@@ -129,6 +129,25 @@ function dropPreview() {
   preview = null;
 }
 
+// The texts before and after the revision.
+async function textsAt(id, { fromVersion: version, toVersion: to }) {
+  const answer = await get(`api/items/${id}/changes?from=${version}`);
+  return textsOf({ text: answer.text, from: version, to, updates: answer.updates.map((one) => one.changes) });
+}
+
+function previewState({ before, after }) {
+  return EditorState.create({
+    doc: after,
+    extensions: [
+      lineNumbers(),
+      EditorView.lineWrapping,
+      EditorState.readOnly.of(true),
+      EditorView.editable.of(false),
+      unifiedMergeView({ original: before, mergeControls: false }),
+    ],
+  });
+}
+
 // Shows the text after the revision, with what it changed.
 async function select(revision) {
   const id = item;
@@ -138,15 +157,9 @@ async function select(revision) {
   note("");
   showList();
   showButtons();
-  const { fromVersion: version, toVersion: to } = revision;
   let texts;
   try {
-    const answer = await get(`api/items/${id}/changes?from=${version}`);
-    if (mine !== wish) {
-      return;
-    }
-
-    texts = textsOf({ text: answer.text, from: version, to, updates: answer.updates.map((one) => one.changes) });
+    texts = await textsAt(id, revision);
   } catch (error) {
     if (mine === wish) {
       note(error.message);
@@ -155,20 +168,12 @@ async function select(revision) {
     return;
   }
 
+  if (mine !== wish) {
+    return;
+  }
+
   selected = revision;
-  preview = new EditorView({
-    parent: element("history-view"),
-    state: EditorState.create({
-      doc: texts.after,
-      extensions: [
-        lineNumbers(),
-        EditorView.lineWrapping,
-        EditorState.readOnly.of(true),
-        EditorView.editable.of(false),
-        unifiedMergeView({ original: texts.before, mergeControls: false }),
-      ],
-    }),
-  });
+  preview = new EditorView({ parent: element("history-view"), state: previewState(texts) });
   let first = null;
   replaceChange(texts.before, texts.after)?.iterChangedRanges((fromA) => {
     first = fromA;
@@ -179,6 +184,30 @@ async function select(revision) {
 
   showList();
   showButtons();
+}
+
+// The selected entry has grown. Until its new text is here, the old one stays with the message and the
+// buttons. The view is kept, so that it stays where the user has scrolled to.
+async function reloadPreview(revision) {
+  const id = item;
+  const mine = wish; // not a new wish: a slow answer is still used when the next reload has started
+  const outdated = () => mine !== wish || selected.toVersion >= revision.toVersion;
+  let texts;
+  try {
+    texts = await textsAt(id, revision);
+  } catch (error) {
+    if (!outdated()) {
+      note(error.message);
+    }
+
+    return;
+  }
+
+  if (!outdated()) {
+    selected = revision;
+    preview.setState(previewState(texts));
+    showList();
+  }
 }
 
 // The file of the panel, if it can still be changed.

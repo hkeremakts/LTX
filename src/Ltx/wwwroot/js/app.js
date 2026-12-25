@@ -126,25 +126,19 @@ function initPanes() {
 
 // The two borders can be dragged, or moved with the arrow keys.
 function initBorders() {
-  for (const border of document.querySelectorAll(".border")) {
+  const borders = document.querySelectorAll(".border");
+  // The history panel stands in the place of the PDF column.
+  const shown = (id) => element(id === "pdf" && !element("history").hidden ? "history" : id);
+  const set = (name, width) => frame.style.setProperty(`--${name}`, `${width}px`);
+  for (const border of borders) {
     const name = border.dataset.border;
-    // The history panel stands in the place of the PDF column.
-    const shown = (id) => element(id === "pdf" && !element("history").hidden ? "history" : id);
     const direction = name === "files" ? 1 : -1;
     const limited = (width) => {
       const other = shown(name === "files" ? "pdf" : "files").offsetWidth;
       const most = Math.max(120, frame.clientWidth - other - 200);
       return Math.min(Math.max(width, 120), most);
     };
-    const resize = (width) => frame.style.setProperty(`--${name}`, `${limited(width)}px`);
-
-    // A smaller window. On a narrow page the borders are gone and the widths do not count.
-    window.addEventListener("resize", () => {
-      const width = shown(name).offsetWidth;
-      if (border.offsetWidth !== 0 && width > 0 && limited(width) !== width) {
-        resize(width);
-      }
-    });
+    const resize = (width) => set(name, limited(width));
 
     border.addEventListener("pointerdown", (event) => {
       event.preventDefault();
@@ -164,6 +158,25 @@ function initBorders() {
       }
     });
   }
+
+  // A smaller window. Both columns are limited together: the wider one gives way first, until both are
+  // equally wide. On a narrow page the borders are gone and the widths do not count.
+  window.addEventListener("resize", () => {
+    if ([...borders].some((border) => border.offsetWidth === 0)) {
+      return;
+    }
+
+    const columns = ["files", "pdf"].map((name) => ({ name, width: shown(name).offsetWidth }));
+    const [wide, narrow] = columns.sort((a, b) => b.width - a.width);
+    const room = frame.clientWidth - 200; // 200 px stay for the editor
+    const first = Math.max(120, Math.min(wide.width, Math.max(room - narrow.width, Math.floor(room / 2))));
+    const second = Math.max(120, Math.min(narrow.width, room - first));
+    for (const [column, width] of [[wide, first], [narrow, second]]) {
+      if (column.width > 0 && column.width !== width) {
+        set(column.name, width);
+      }
+    }
+  });
 }
 
 initLogin(start, start);
