@@ -74,13 +74,23 @@
     <main id="frame" data-pane="editor" hidden>
       <section id="files" aria-label="Files">
         <p><a href="#/">All projects</a></p>
-        <h2 id="project-name"></h2>
-        <div class="buttons">
-          <button type="button" id="new-file">New file</button>
-          <button type="button" id="new-folder">New folder</button>
-          <button type="button" id="upload">Upload</button>
-          <button type="button" id="deleted-files">Deleted files</button>
-          <a id="download-zip" download>Download as ZIP</a>
+        <div class="files-head">
+          <h2 id="project-name"></h2>
+          <details class="files-menu">
+            <summary aria-label="Add a file or folder">+ Add</summary>
+            <div class="menu-items">
+              <button type="button" id="new-file">New file</button>
+              <button type="button" id="new-folder">New folder</button>
+              <button type="button" id="upload">Upload</button>
+            </div>
+          </details>
+          <details class="files-menu">
+            <summary aria-label="More about this project">⋯</summary>
+            <div class="menu-items">
+              <a id="download-zip" download>Download as ZIP</a>
+              <button type="button" id="deleted-files">Deleted files</button>
+            </div>
+          </details>
         </div>
         <input id="upload-input" type="file" multiple hidden>
         <ul id="tree" class="tree"></ul>
@@ -154,6 +164,7 @@
       <p id="ask-text"></p>
       <label id="ask-label" for="ask-input"></label>
       <input id="ask-input" type="text" autocomplete="off" spellcheck="false">
+      <select id="ask-select" aria-labelledby="ask-label" hidden></select>
       <p id="ask-error" class="error" role="alert"></p>
       <div class="actions">
         <button type="button" id="ask-cancel">Cancel</button>
@@ -210,32 +221,30 @@
 
       <h3>Claude desktop app</h3>
       <ol>
-        <li>In Claude, open the settings, then Connectors. Select "Add", then "Add custom connector".</li>
+        <li>In Claude, open "Plugins", then "Connectors". Click "Add", then "Add custom connector".</li>
         <li>
-          Enter the name <code>LTX</code> and the address.
-          <span class="copy-row">
-            Name <code id="claude-connector">LTX</code>
-            <button type="button" data-copy="claude-connector">Copy</button>
-          </span>
+          Paste the address into "Server URL" and click "Continue".
           <span class="copy-row">
             Address <code id="claude-url"></code>
             <button type="button" data-copy="claude-url">Copy</button>
           </span>
         </li>
         <li>
-          For the sign-in choose "No sign-in" if the dialog asks. Open "Request headers" (it can be under
-          "Advanced", or be called "Add extra header"). Choose the header <code>authorization</code>, paste the
-          value and mark it as required.
+          Enter the name.
           <span class="copy-row">
-            Header <code id="claude-header"></code>
-            <button type="button" data-copy="claude-header">Copy</button>
-          </span>
-          <span class="copy-row">
-            Value <code id="claude-value"></code>
-            <button type="button" data-copy="claude-value">Copy</button>
+            Name <code id="claude-connector">LTX</code>
+            <button type="button" data-copy="claude-connector">Copy</button>
           </span>
         </li>
-        <li>Click "Add".</li>
+        <li>
+          As the sign-in method choose "API key" and paste the key. If "Send as" is shown, choose
+          "Authorization: Bearer".
+          <span class="copy-row">
+            Key <code id="claude-key"></code>
+            <button type="button" data-copy="claude-key">Copy</button>
+          </span>
+        </li>
+        <li>Click "Add" (it can also be called "Add anyway").</li>
       </ol>
       <p class="warning">On a Team or Enterprise plan only an Owner can add a connector, and everyone then shares
         its key and its name. Claude Code works with a key of your own on every plan.</p>

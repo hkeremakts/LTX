@@ -61,16 +61,25 @@ export function button(text, onClick) {
   return node;
 }
 
-// Asks for a text, or only for a yes when there is no label. The dialog stays open on an error.
-export function ask({ title, text = "", label, value = "", action, run, after }) {
+// Asks for a text, or only for a yes when there is no label. With choices, [value, text] each, one of them
+// is picked instead of typed. The dialog stays open on an error.
+export function ask({ title, text = "", label, value = "", choices, action, run, after }) {
   const dialog = element("ask-dialog");
   const input = element("ask-input");
+  const select = element("ask-select");
   const submit = element("ask-action");
   const number = ++question;
   element("ask-title").textContent = title;
   element("ask-text").textContent = text;
   element("ask-label").textContent = label ?? "";
-  element("ask-label").hidden = input.hidden = label === undefined;
+  element("ask-label").hidden = label === undefined;
+  input.hidden = label === undefined || choices !== undefined;
+  select.hidden = choices === undefined;
+  select.replaceChildren(...(choices ?? []).map(([key, name]) => create("option", { value: key, textContent: name })));
+  if (choices) {
+    select.value = value;
+  }
+
   element("ask-error").textContent = "";
   input.value = value;
   submit.textContent = action;
@@ -82,7 +91,7 @@ export function ask({ title, text = "", label, value = "", action, run, after })
     element("ask-error").textContent = "";
     let result;
     try {
-      result = await run(input.value);
+      result = await run(choices ? select.value : input.value);
       if (number === question) {
         dialog.close();
       }
@@ -339,9 +348,14 @@ function render() {
 function row({ item, name, children }) {
   const folder = item.kind === "folder";
   const open = folder && !closed.has(item.id);
-  const icon = folder ? (open ? "▾ " : "▸ ") : "";
-  const main = item.id === project.mainFileId ? " (main file)" : "";
-  const label = button(icon + name + main, () => (folder ? toggle(item) : choose(item)));
+  const label = button("", () => (folder ? toggle(item) : choose(item)));
+  const icon = create("span", { className: "icon", textContent: folder ? (open ? "▾" : "▸") : "" });
+  icon.setAttribute("aria-hidden", "true");
+  label.append(icon, create("span", { textContent: name }));
+  if (item.id === project.mainFileId) {
+    label.append(create("span", { className: "main-mark", textContent: "main", title: "The PDF is built from this file" }));
+  }
+
   label.className = "name";
   label.dataset.key = item.id;
   if (folder) {
@@ -353,10 +367,8 @@ function row({ item, name, children }) {
   const marks = create("span", { className: "marks" });
   marks.dataset.item = item.id;
   people.renderMarks(marks, item.id);
-  const line = create("div", { className: "row" }, label, marks, menu(item, name));
-  if (folder) {
-    takeDrops(line, item);
-  }
+  const line = create("div", { className: "row", draggable: true }, label, marks, menu(item, name));
+  line.dataset.item = item.id;
 
   const node = create("li", {}, line);
   if (open) {
@@ -366,24 +378,92 @@ function row({ item, name, children }) {
   return node;
 }
 
-// Files that are dropped on the row of a folder are uploaded into it.
-function takeDrops(line, folder) {
-  line.addEventListener("dragover", (event) => {
-    if (event.dataTransfer.types.includes("Files")) {
-      event.preventDefault();
-      line.classList.add("drop");
+const folderOf = (path) => path.slice(0, Math.max(path.lastIndexOf("/"), 0)); // "" is the top
+const inFolder = (folder, name) => (folder ? `${folder}/${name}` : name);
+
+// The folder that something dropped here goes into: the folder under the pointer, or the one of the file there.
+function dropFolder(target) {
+  const id = target.closest(".row")?.dataset.item;
+  const item = items.find((one) => one.id === id);
+  if (!item) {
+    return "";
+  }
+
+  return item.kind === "folder" ? item.path : folderOf(item.path);
+}
+
+function markDrop(folder) {
+  const id = folder ? items.find((one) => one.path === folder)?.id : undefined;
+  element("files").classList.toggle("drop", folder === "");
+  for (const line of element("tree").querySelectorAll(".row")) {
+    line.classList.toggle("drop", line.dataset.item === id);
+  }
+}
+
+// Files from the computer are uploaded where they are dropped; a line of the tree is moved there.
+function initDrops() {
+  const files = element("files");
+  let dragged = null;
+  const allowed = (event) => dragged !== null || event.dataTransfer.types.includes("Files");
+  const end = () => {
+    dragged = null;
+    markDrop(null);
+  };
+  files.addEventListener("dragstart", (event) => {
+    const id = event.target.closest?.(".row")?.dataset.item;
+    dragged = items.find((one) => one.id === id) ?? null;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", dragged?.path ?? "");
+  });
+  files.addEventListener("dragend", end);
+  for (const type of ["dragenter", "dragover"]) {
+    files.addEventListener(type, (event) => {
+      if (allowed(event)) {
+        event.preventDefault();
+        markDrop(dropFolder(event.target));
+      }
+    });
+  }
+  files.addEventListener("dragleave", (event) => {
+    if (!files.contains(event.relatedTarget)) {
+      markDrop(null);
     }
   });
-  line.addEventListener("dragleave", (event) => {
-    if (!line.contains(event.relatedTarget)) {
-      line.classList.remove("drop");
+  files.addEventListener("drop", (event) => {
+    if (!allowed(event)) {
+      return;
     }
-  });
-  line.addEventListener("drop", (event) => {
+
     event.preventDefault();
-    line.classList.remove("drop");
-    startUpload(projectId, folder.path, [...event.dataTransfer.files], loadTree);
+    const folder = dropFolder(event.target);
+    const item = dragged;
+    end();
+    if (item) {
+      moveInto(item, folder);
+    } else {
+      startUpload(projectId, folder, [...event.dataTransfer.files], loadTree);
+    }
   });
+}
+
+// Moves an item by dragging. Nothing happens if it is there already, or if a folder would go into itself.
+async function moveInto(item, folder) {
+  if (folder === folderOf(item.path) || `${folder}/`.startsWith(`${item.path}/`)) {
+    return;
+  }
+
+  element("notice").textContent = "";
+  let error = null;
+  try {
+    await post(`api/items/${item.id}/move`, { path: inFolder(folder, item.path.slice(item.path.lastIndexOf("/") + 1)) });
+  } catch (problem) {
+    error = problem;
+  }
+
+  await loadTree();
+  if (error) {
+    element("notice").textContent = error.message;
+  }
 }
 
 // Asks for files and uploads them into a folder, "" for the top of the project.
@@ -456,23 +536,35 @@ function menu(item, name) {
   const summary = create("summary", { textContent: "⋯" });
   summary.setAttribute("aria-label", `Menu for ${name}`);
   summary.dataset.key = `menu-${item.id}`;
-  const details = create("details");
-  const entry = (text, onClick) => button(text, () => {
-    details.open = false;
-    element("notice").textContent = "";
-    onClick();
+  const entries = item.kind === "folder"
+    ? [
+      button("New file", () => createItem("text", "New file", item.path)),
+      button("New folder", () => createItem("folder", "New folder", item.path)),
+      button("Upload", () => chooseFiles(item.path)),
+    ]
+    : [create("a", { href: `api/items/${item.id}/content?download=1`, download: "", textContent: "Download" })];
+  if (item.kind === "text" && !item.path.includes("/") && item.path.toLowerCase().endsWith(".tex")
+    && item.id !== project.mainFileId) {
+    entries.push(button("Set as main file", () => setMain(item)));
+  }
+
+  const last = button("Delete", () => remove(item));
+  last.className = "danger";
+  entries.push(button("Rename", () => rename(item, name)), button("Move", () => move(item, name)), last);
+  const details = create("details", {}, summary, create("div", { className: "menu-items" }, ...entries));
+  initMenu(details);
+  return details;
+}
+
+// A menu of the file column floats over the page, because the column scrolls and would cut it off.
+function initMenu(details) {
+  const [summary, list] = details.children;
+  details.addEventListener("click", (event) => {
+    if (list.contains(event.target) && event.target !== list) {
+      details.open = false;
+      element("notice").textContent = "";
+    }
   });
-  const main = entry("Set as main file", () => setMain(item));
-  main.disabled = !(item.kind === "text" && !item.path.includes("/") && item.path.toLowerCase().endsWith(".tex"));
-  const transfer = item.kind === "folder"
-    ? entry("Upload", () => chooseFiles(item.path))
-    : create("a", { href: `api/items/${item.id}/content?download=1`, download: "", textContent: "Download" });
-  details.append(summary, create("div", { className: "menu-items" },
-    transfer,
-    entry("Rename", () => rename(item, name)),
-    entry("Move", () => move(item)),
-    entry("Delete", () => remove(item)),
-    main));
   details.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       details.open = false;
@@ -480,13 +572,24 @@ function menu(item, name) {
     }
   });
   details.addEventListener("toggle", () => {
-    if (details.open) {
-      for (const other of element("tree").querySelectorAll("details[open]")) {
-        other.open = other === details;
-      }
+    if (!details.open) {
+      return;
     }
+
+    closeMenus(details);
+    const place = summary.getBoundingClientRect();
+    const below = place.bottom + 4 + list.offsetHeight <= window.innerHeight;
+    list.style.top = `${below ? place.bottom + 4 : Math.max(4, place.top - 4 - list.offsetHeight)}px`;
+    list.style.left = `${Math.max(4, Math.min(place.left, window.innerWidth - list.offsetWidth - 4))}px`;
   });
-  return details;
+}
+
+function closeMenus(except) {
+  for (const details of element("files").querySelectorAll("details[open]")) {
+    if (details !== except) {
+      details.open = false;
+    }
+  }
 }
 
 function rename(item, name) {
@@ -507,13 +610,18 @@ function rename(item, name) {
   });
 }
 
-function move(item) {
+function move(item, name) {
+  const folders = items
+    .filter((one) => one.kind === "folder" && !`${one.path}/`.startsWith(`${item.path}/`))
+    .map((one) => [one.path, one.path])
+    .sort(([one], [other]) => one.localeCompare(other));
   ask({
-    title: `Move ${item.path}`,
-    label: "New path, for example chapters/one.tex",
-    value: item.path,
+    title: `Move ${name}`,
+    label: "To the folder",
+    value: folderOf(item.path),
+    choices: [["", "Top of the project"], ...folders],
     action: "Move",
-    run: (path) => post(`api/items/${item.id}/move`, { path }),
+    run: (folder) => post(`api/items/${item.id}/move`, { path: inFolder(folder, name) }),
     after: loadTree,
   });
 }
@@ -539,14 +647,24 @@ async function setMain(item) {
   await loadTree();
 }
 
-function createItem(kind, title) {
+function createItem(kind, title, folder = "") {
   const id = encodeURIComponent(projectId);
   ask({
-    title,
-    label: "Name or path, for example chapters/one.tex",
+    title: folder ? `${title} in ${folder}` : title,
+    label: "Name",
     action: "Create",
-    run: (path) => post(`api/projects/${id}/items`, { path, kind }),
-    after: loadTree,
+    run: (name) => post(`api/projects/${id}/items`, { path: inFolder(folder, name), kind }),
+    after: async (made) => {
+      await loadTree();
+      const item = items.find((one) => one.id === made?.id);
+      if (item) {
+        reveal(item);
+        render();
+        if (kind === "text") {
+          await choose(item);
+        }
+      }
+    },
   });
 }
 
@@ -572,11 +690,12 @@ export function initTree() {
       loadTree,
     );
   });
-  document.addEventListener("click", (event) => {
-    for (const details of element("tree").querySelectorAll("details[open]")) {
-      if (!details.contains(event.target)) {
-        details.open = false;
-      }
-    }
-  });
+  initDrops();
+  for (const details of element("files").querySelectorAll(".files-menu")) {
+    initMenu(details);
+  }
+
+  document.addEventListener("click", (event) => closeMenus(event.target.closest?.("details")));
+  element("files").addEventListener("scroll", () => closeMenus());
+  window.addEventListener("resize", () => closeMenus());
 }
